@@ -23,9 +23,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MenuBook
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,7 +50,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,9 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +69,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.docusnap.studio.ui.components.ErrorBanner
+import com.docusnap.studio.ui.components.FullScreenSignaturePadDialog
+import com.docusnap.studio.ui.components.GallerySignatureDialog
 import com.docusnap.studio.ui.components.GlassCard
 import com.docusnap.studio.ui.components.MultiSaveResultCard
 import com.docusnap.studio.ui.components.PdfMetaPreviewCard
@@ -79,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.hypot
 
 // Tool 13: PDF to HD Images (with Preview & Save All to Gallery)
 @Composable
@@ -325,7 +330,7 @@ fun PdfWatermarkScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 16: Live E-Signature Pad & Direct Drag-on-PDF Placement (Zero Blind Sliders!)
+// Tool 16: E-Signature on PDF — Full-Screen 9:16 Pad + Gallery BG Remover + PixelLab 3-Handle Transform
 @Composable
 fun PdfSignScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -335,11 +340,18 @@ fun PdfSignScreen(onBack: () -> Unit) {
     var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pageIndex by remember { mutableIntStateOf(0) }
     var pageCount by remember { mutableIntStateOf(0) }
-    var xPercent by remember { mutableFloatStateOf(0.70f) }
-    var yPercent by remember { mutableFloatStateOf(0.84f) }
+
+    var signatureBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingGallerySig by remember { mutableStateOf<Bitmap?>(null) }
+    var showFullPad by remember { mutableStateOf(false) }
+
+    // Transform state on PDF page
+    var xPercent by remember { mutableFloatStateOf(0.65f) }
+    var yPercent by remember { mutableFloatStateOf(0.80f) }
     var sigWidthPercent by remember { mutableFloatStateOf(0.28f) }
-    val strokes = remember { mutableStateListOf<List<Offset>>() }
-    var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var sigHeightRatioScale by remember { mutableFloatStateOf(1.0f) }
+    var sigRotationDegrees by remember { mutableFloatStateOf(0f) }
+
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -347,7 +359,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
     fun loadPage(target: Uri, idx: Int) {
         processing = true
         scope.launch(Dispatchers.IO) {
-            val res = PdfProcessor.renderPagePreview(context, target, idx, scale = 1.5f)
+            val res = PdfProcessor.renderPagePreview(context, target, idx, scale = 1.6f)
             withContext(Dispatchers.Main) {
                 processing = false
                 if (res != null) {
@@ -361,7 +373,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
         if (picked != null) {
             uri = picked
             fileName = FileUtils.getDisplayName(context, picked)
@@ -371,104 +383,120 @@ fun PdfSignScreen(onBack: () -> Unit) {
         }
     }
 
-    fun renderSignatureBitmap(allStrokes: List<List<Offset>>): Bitmap {
-        val w = 800
-        val h = 320
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = AndroidCanvas(bmp)
-        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.rgb(20, 42, 120)
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = 9f
-            strokeCap = AndroidPaint.Cap.ROUND
-            strokeJoin = AndroidPaint.Join.ROUND
-        }
-        val maxX = allStrokes.flatten().maxOfOrNull { it.x }?.coerceAtLeast(1f) ?: 1f
-        val maxY = allStrokes.flatten().maxOfOrNull { it.y }?.coerceAtLeast(1f) ?: 1f
-        allStrokes.forEach { pts ->
-            if (pts.size > 1) {
-                val p = AndroidPath()
-                p.moveTo(pts.first().x / maxX * (w - 40) + 20, pts.first().y / maxY * (h - 40) + 20)
-                pts.drop(1).forEach { pt ->
-                    p.lineTo(pt.x / maxX * (w - 40) + 20, pt.y / maxY * (h - 40) + 20)
+    val sigGalleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked ->
+        if (picked != null) {
+            scope.launch(Dispatchers.IO) {
+                val bmp = FileUtils.decodeBitmap(context, picked, 1400)
+                withContext(Dispatchers.Main) {
+                    if (bmp != null) pendingGallerySig = bmp
                 }
-                canvas.drawPath(p, paint)
             }
         }
-        return bmp
     }
 
-    val liveSigBitmap = remember(strokes.size, strokes.toList()) {
-        if (strokes.isEmpty()) null else renderSignatureBitmap(strokes.toList())
+    if (showFullPad) {
+        FullScreenSignaturePadDialog(
+            onDismiss = { showFullPad = false },
+            onDone = { bmp ->
+                signatureBitmap = bmp
+                sigWidthPercent = 0.28f
+                sigHeightRatioScale = 1f
+                sigRotationDegrees = 0f
+                showFullPad = false
+            }
+        )
     }
 
-    ToolScaffold("E-Signature on PDF", "Draw & drag signature directly on PDF page", onBack, processing, "Stamping signature...") {
+    pendingGallerySig?.let { raw ->
+        GallerySignatureDialog(
+            source = raw,
+            onDismiss = { pendingGallerySig = null },
+            onDone = { cleanBmp ->
+                signatureBitmap = cleanBmp
+                sigWidthPercent = 0.28f
+                sigHeightRatioScale = 1f
+                sigRotationDegrees = 0f
+                pendingGallerySig = null
+            }
+        )
+    }
+
+    ToolScaffold(
+        title = "E-Signature on PDF",
+        subtitle = "Full-screen pad, gallery BG remover & live transform",
+        onBack = onBack,
+        isProcessing = processing,
+        processingLabel = "Stamping signature..."
+    ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
-                label = if (fileName.isBlank()) "Pick PDF to Sign" else fileName,
+                label = if (fileName.isBlank()) "1. Pick PDF to Sign" else fileName,
                 icon = Icons.Outlined.Draw,
-                onClick = { picker.launch(arrayOf("application/pdf")) },
+                onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
             Spacer(Modifier.height(10.dp))
-            Text("1. Draw Signature Below", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color.LightGray, RoundedCornerShape(12.dp))
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { offset -> currentStroke = listOf(offset) },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                currentStroke = currentStroke + change.position
-                            },
-                            onDragEnd = {
-                                if (currentStroke.isNotEmpty()) {
-                                    strokes.add(currentStroke)
-                                    currentStroke = emptyList()
-                                }
-                            }
-                        )
-                    }
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    (strokes + listOf(currentStroke)).forEach { pts ->
-                        if (pts.size > 1) {
-                            val path = Path().apply {
-                                moveTo(pts.first().x, pts.first().y)
-                                pts.drop(1).forEach { lineTo(it.x, it.y) }
-                            }
-                            drawPath(
-                                path = path,
-                                color = Color(0xFF142A78),
-                                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
-                        }
-                    }
+            Text("2. Create or Import Signature", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { showFullPad = true },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Outlined.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Open Signature Pad", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { sigGalleryPicker.launch("image/*") },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Signature", maxLines = 1)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { strokes.clear(); currentStroke = emptyList() },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Clear Signature Pad") }
+            signatureBitmap?.let { sig ->
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF3F5FB))
+                        .border(1.dp, Color(0xFFD0D7EC), RoundedCornerShape(10.dp))
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = sig.asImageBitmap(),
+                        contentDescription = "Active signature",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
         }
 
         pageBitmap?.let { bmp ->
             val aspect = (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.55f, 1.8f)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("2. Drag Signature Directly on Page ${pageIndex + 1} / $pageCount", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "3. Position & Transform on Page ${pageIndex + 1} / $pageCount",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    "Drag box to move • Bottom-left dot: scale • Right dot: width • Bottom arc: rotate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(380.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF141824)),
                     contentAlignment = Alignment.Center
@@ -477,13 +505,6 @@ fun PdfSignScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .aspectRatio(aspect)
                             .fillMaxSize()
-                            .pointerInput(liveSigBitmap) {
-                                detectDragGestures { change, drag ->
-                                    change.consume()
-                                    xPercent = (xPercent + drag.x / size.width).coerceIn(0f, 1f)
-                                    yPercent = (yPercent + drag.y / size.height).coerceIn(0f, 1f)
-                                }
-                            }
                     ) {
                         val bw = constraints.maxWidth.toFloat()
                         val bh = constraints.maxHeight.toFloat()
@@ -493,24 +514,119 @@ fun PdfSignScreen(onBack: () -> Unit) {
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.FillBounds
                         )
-                        liveSigBitmap?.let { sig ->
-                            val sigAspect = sig.width.toFloat() / sig.height.toFloat()
-                            val drawW = bw * sigWidthPercent
-                            val drawH = drawW / sigAspect
-                            Image(
-                                bitmap = sig.asImageBitmap(),
-                                contentDescription = "Signature preview",
+                        signatureBitmap?.let { sig ->
+                            val sigAspect = (sig.width.toFloat() / sig.height.coerceAtLeast(1).toFloat()).coerceIn(0.4f, 6f)
+                            val drawW = (bw * sigWidthPercent).coerceIn(40f, bw * 0.85f)
+                            val drawH = ((drawW / sigAspect) * sigHeightRatioScale).coerceIn(24f, bh * 0.65f)
+                            val posX = (bw - drawW) * xPercent.coerceIn(0f, 1f)
+                            val posY = (bh - drawH) * yPercent.coerceIn(0f, 1f)
+
+                            // PixelLab-style transform wrapper
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(sigWidthPercent)
-                                    .aspectRatio(sigAspect)
                                     .align(Alignment.TopStart)
                                     .graphicsLayer {
-                                        translationX = (bw - drawW) * xPercent
-                                        translationY = (bh - drawH) * yPercent
+                                        translationX = posX
+                                        translationY = posY
+                                        rotationZ = sigRotationDegrees
                                     }
-                                    .border(1.dp, Color(0xFF3F51B5), RoundedCornerShape(4.dp)),
-                                contentScale = ContentScale.Fit
-                            )
+                                    .pointerInput(sigWidthPercent, sigHeightRatioScale) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume()
+                                            val availW = (bw - drawW).coerceAtLeast(1f)
+                                            val availH = (bh - drawH).coerceAtLeast(1f)
+                                            xPercent = (xPercent + drag.x / availW).coerceIn(0f, 1f)
+                                            yPercent = (yPercent + drag.y / availH).coerceIn(0f, 1f)
+                                        }
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width((drawW / context.resources.displayMetrics.density).dp)
+                                        .height((drawH / context.resources.displayMetrics.density).dp)
+                                        .border(1.8.dp, Color(0xFF3F51B5), RoundedCornerShape(4.dp))
+                                ) {
+                                    Image(
+                                        bitmap = sig.asImageBitmap(),
+                                        contentDescription = "Signature preview",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.FillBounds
+                                    )
+                                }
+
+                                // 1) Bottom-left corner blue/white dot: Proportional Zoom / Scale
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .size(26.dp)
+                                        .graphicsLayer {
+                                            translationX = -10.dp.toPx()
+                                            translationY = 10.dp.toPx()
+                                        }
+                                        .background(Color(0xFF2196F3), CircleShape)
+                                        .border(2.dp, Color.White, CircleShape)
+                                        .pointerInput(Unit) {
+                                            detectDragGestures { change, drag ->
+                                                change.consume()
+                                                val delta = (drag.y - drag.x) / bw
+                                                sigWidthPercent = (sigWidthPercent + delta).coerceIn(0.10f, 0.72f)
+                                            }
+                                        }
+                                )
+
+                                // 2) Right-center white dot: Horizontal Width Stretch / Compress
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            translationX = 11.dp.toPx()
+                                        }
+                                        .background(Color.White, CircleShape)
+                                        .border(2.dp, Color(0xFF3F51B5), CircleShape)
+                                        .pointerInput(Unit) {
+                                            detectDragGestures { change, drag ->
+                                                change.consume()
+                                                val dw = drag.x / bw
+                                                val oldW = sigWidthPercent
+                                                val newW = (oldW + dw).coerceIn(0.10f, 0.75f)
+                                                if (oldW > 0.01f) {
+                                                    sigHeightRatioScale = (sigHeightRatioScale * (oldW / newW)).coerceIn(0.35f, 2.4f)
+                                                }
+                                                sigWidthPercent = newW
+                                            }
+                                        }
+                                )
+
+                                // 3) Bottom-center curved arc handle: Free-Angle Rotation
+                                Canvas(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .size(34.dp)
+                                        .graphicsLayer {
+                                            translationY = 26.dp.toPx()
+                                        }
+                                        .pointerInput(Unit) {
+                                            detectDragGestures { change, drag ->
+                                                change.consume()
+                                                val mag = hypot(drag.x, drag.y)
+                                                if (mag > 0f) {
+                                                    sigRotationDegrees = (sigRotationDegrees + drag.x * 0.65f) % 360f
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    drawArc(
+                                        color = Color(0xFFFFCA28),
+                                        startAngle = 25f,
+                                        sweepAngle = 130f,
+                                        useCenter = false,
+                                        style = Stroke(width = 6f, cap = StrokeCap.Round),
+                                        topLeft = Offset(4f, 0f),
+                                        size = Size(size.width - 8f, size.height - 6f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -526,19 +642,41 @@ fun PdfSignScreen(onBack: () -> Unit) {
                         OutlinedButton(onClick = { uri?.let { loadPage(it, pageIndex + 1) } }, enabled = pageIndex < pageCount - 1, shape = RoundedCornerShape(10.dp)) { Text("Next") }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Scale: ${(sigWidthPercent * 100).toInt()}% • Rotate: ${sigRotationDegrees.toInt()}°",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(
+                        onClick = { sigWidthPercent = 0.28f; sigHeightRatioScale = 1f; sigRotationDegrees = 0f },
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Reset Box") }
+                }
                 Spacer(Modifier.height(8.dp))
-                Text("Signature Size: ${(sigWidthPercent * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                Slider(value = sigWidthPercent, onValueChange = { sigWidthPercent = it }, valueRange = 0.14f..0.55f)
-                Spacer(Modifier.height(6.dp))
                 Button(
                     onClick = {
                         val target = uri ?: run { error = "Pick a PDF first."; return@Button }
-                        val sigBmp = liveSigBitmap ?: run { error = "Draw your signature first."; return@Button }
+                        val sigBmp = signatureBitmap ?: run { error = "Create or add your signature first."; return@Button }
                         processing = true
                         error = null
                         scope.launch(Dispatchers.IO) {
                             try {
-                                val out = PdfProcessor.stampSignatureOnPdf(context, target, sigBmp, pageIndex, xPercent, yPercent, sigWidthPercent)
+                                val out = PdfProcessor.stampSignatureOnPdf(
+                                    context = context,
+                                    uri = target,
+                                    signatureBitmap = sigBmp,
+                                    pageIndexZeroBased = pageIndex,
+                                    xPercent = xPercent,
+                                    yPercent = yPercent,
+                                    widthPercent = sigWidthPercent,
+                                    heightRatioScale = sigHeightRatioScale,
+                                    rotationDegrees = sigRotationDegrees
+                                )
                                 withContext(Dispatchers.Main) { resultFile = out }
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) { error = e.message ?: "Failed to stamp signature" }
@@ -553,7 +691,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
             }
         }
         error?.let { ErrorBanner(it) }
-        resultFile?.let { ResultFileCard(it, label = "Signed PDF Saved") }
+        resultFile?.let { ResultFileCard(it, label = "Signed PDF Ready") }
     }
 }
 

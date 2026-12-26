@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.CropRotate
 import androidx.compose.material.icons.outlined.FaceRetouchingNatural
@@ -68,6 +69,7 @@ import com.docusnap.studio.ui.components.ErrorBanner
 import com.docusnap.studio.ui.components.FullColorPickerDialog
 import com.docusnap.studio.ui.components.GlassCard
 import com.docusnap.studio.ui.components.InteractiveCropDialog
+import com.docusnap.studio.ui.components.ManualTouchUpDialog
 import com.docusnap.studio.ui.components.PickerActionButton
 import com.docusnap.studio.ui.components.ResultFileCard
 import com.docusnap.studio.ui.components.ToolScaffold
@@ -82,7 +84,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-// Tool 4: Passport Photo Maker + Auto Background Remover + Full Color Picker + Crop/Straighten
+// Tool 4: Passport Photo Maker + Auto Background Remover + Manual Touch-Up + Real Studio Grid
 @Composable
 fun PassportPhotoScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -93,11 +95,14 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
     var selectedBgColor by remember { mutableIntStateOf(AndroidColor.WHITE) }
     var showColorPicker by remember { mutableStateOf(false) }
     var showCropDialog by remember { mutableStateOf(false) }
+    var showTouchUpDialog by remember { mutableStateOf(false) }
 
-    var sizePreset by remember { mutableStateOf("Passport (3.5×4.5)") }
-    var customWidthText by remember { mutableStateOf("3.5") }
-    var customHeightText by remember { mutableStateOf("4.5") }
+    var sizePreset by remember { mutableStateOf("Passport (1.3×1.5)") }
+    var customWidthText by remember { mutableStateOf("1.3") }
+    var customHeightText by remember { mutableStateOf("1.5") }
+    var preserveFullImage by remember { mutableStateOf(false) }
     var sheetType by remember { mutableStateOf("A4") }
+    var photosPerRow4x6 by remember { mutableIntStateOf(5) }
     var copies by remember { mutableIntStateOf(8) }
     var processing by remember { mutableStateOf(false) }
     var processingMsg by remember { mutableStateOf("Processing...") }
@@ -125,11 +130,11 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
         when (sizePreset) {
             "Stamp (2×2.5)" -> 2.0f / 2.5f
             "Custom" -> {
-                val w = customWidthText.toFloatOrNull() ?: 3.5f
-                val h = customHeightText.toFloatOrNull() ?: 4.5f
-                if (h > 0f) (w / h).coerceIn(0.4f, 2.5f) else 3.5f / 4.5f
+                val w = customWidthText.toFloatOrNull() ?: 1.3f
+                val h = customHeightText.toFloatOrNull() ?: 1.5f
+                if (h > 0f) (w / h).coerceIn(0.4f, 2.5f) else 1.3f / 1.5f
             }
-            else -> 3.5f / 4.5f
+            else -> 1.3f / 1.5f
         }
     }
 
@@ -152,7 +157,21 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
             onApply = { cropped ->
                 sourceBitmap = cropped
                 foregroundCutout = null
+                preserveFullImage = false
                 showCropDialog = false
+            }
+        )
+    }
+
+    if (showTouchUpDialog && (foregroundCutout != null || sourceBitmap != null)) {
+        val touchSrc = foregroundCutout ?: sourceBitmap!!
+        ManualTouchUpDialog(
+            source = touchSrc,
+            onDismiss = { showTouchUpDialog = false },
+            onApply = { cleaned ->
+                foregroundCutout = cleaned
+                statusNote = "Manual touch-up applied!"
+                showTouchUpDialog = false
             }
         )
     }
@@ -164,6 +183,7 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                 withContext(Dispatchers.Main) {
                     sourceBitmap = bmp
                     foregroundCutout = null
+                    preserveFullImage = false
                     resultFile = null
                     statusNote = null
                     error = null
@@ -188,7 +208,7 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                 val fg = result.foregroundBitmap
                 if (fg != null) {
                     foregroundCutout = fg
-                    statusNote = "Background removed! Pick any color below."
+                    statusNote = "Background removed! Use Manual Touch-Up to clean tiny spots."
                 } else {
                     error = "Could not detect the subject clearly. Try a well-lit front portrait photo."
                 }
@@ -196,7 +216,7 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                 segmenter.close()
             }
             .addOnFailureListener {
-                error = "Preparing AI background engine for first-time use. Keep internet ON for 10–20 seconds and tap Remove Background again."
+                error = "Preparing background engine for first-time use. Keep internet ON for 10–20 seconds and tap Remove Background again."
                 processing = false
                 segmenter.close()
             }
@@ -204,7 +224,7 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
 
     ToolScaffold(
         title = "Passport Photo + BG",
-        subtitle = "Auto background remover, crop & print sheet",
+        subtitle = "Auto BG remover, touch-up & studio print sheet",
         onBack = onBack,
         isProcessing = processing,
         processingLabel = processingMsg
@@ -222,28 +242,38 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                     bitmap = preview.asImageBitmap(),
                     contentDescription = "Passport preview",
                     modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)),
-                    contentScale = ContentScale.Fit
+                    contentScale = if (preserveFullImage) ContentScale.FillBounds else ContentScale.Fit
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { runBgRemoval() },
-                        modifier = Modifier.weight(1.3f),
+                        modifier = Modifier.weight(1.25f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Remove Background", maxLines = 1)
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Remove BG", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { showCropDialog = true },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Outlined.CropRotate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.CropRotate, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Crop/Rotate", maxLines = 1)
+                        Text("Crop/Edit", maxLines = 1)
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { showTouchUpDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Outlined.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Manual Touch-Up (Brush / Lasso / Color Erase)", maxLines = 1)
                 }
                 statusNote?.let { note ->
                     Spacer(Modifier.height(8.dp))
@@ -283,37 +313,68 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                 Text("Custom Color Picker (All Colors)", maxLines = 1)
             }
             Spacer(Modifier.height(12.dp))
-            Text("Photo Size", style = MaterialTheme.typography.titleMedium)
+            Text("Photo Size & Stretch-to-Fit", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Passport (3.5×4.5)", "Stamp (2×2.5)", "Custom").forEach { preset ->
+                listOf("Passport (1.3×1.5)", "Stamp (2×2.5)", "Custom").forEach { preset ->
                     FilterChip(
                         selected = sizePreset == preset,
-                        onClick = { sizePreset = preset },
+                        onClick = {
+                            sizePreset = preset
+                            if (preset == "Passport (1.3×1.5)") {
+                                customWidthText = "1.3"; customHeightText = "1.5"
+                            } else if (preset == "Stamp (2×2.5)") {
+                                customWidthText = "2"; customHeightText = "2.5"
+                            }
+                        },
                         label = { Text(preset, maxLines = 1) }
                     )
                 }
             }
-            if (sizePreset == "Custom") {
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = customWidthText,
-                        onValueChange = { customWidthText = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Width (cm/in)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = customHeightText,
-                        onValueChange = { customHeightText = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Height (cm/in)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customWidthText,
+                    onValueChange = { customWidthText = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Width") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = customHeightText,
+                    onValueChange = { customHeightText = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Height") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        val w = customWidthText.toFloatOrNull()
+                        val h = customHeightText.toFloatOrNull()
+                        if (w == null || h == null || w <= 0f || h <= 0f) {
+                            error = "Enter valid Width and Height."
+                            return@Button
+                        }
+                        if (sourceBitmap == null) {
+                            error = "Pick a photo first."
+                            return@Button
+                        }
+                        error = null
+                        sizePreset = "Custom"
+                        sourceBitmap = sourceBitmap?.let { ImageProcessor.stretchToAspectRatio(it, w, h) }
+                        foregroundCutout = foregroundCutout?.let { ImageProcessor.stretchToAspectRatio(it, w, h) }
+                        preserveFullImage = true
+                        statusNote = "Scaled cleanly to $customWidthText × $customHeightText without cropping!"
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Set") }
             }
+
             Spacer(Modifier.height(10.dp))
             Text("Print Sheet & Copies", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -321,8 +382,23 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                     FilterChip(selected = sheetType == s, onClick = { sheetType = s }, label = { Text("$s Sheet") })
                 }
             }
+            if (sheetType == "A4") {
+                Text("Real Studio Grid: 6 photos per row", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Per Row:", style = MaterialTheme.typography.bodySmall)
+                    listOf(3, 4, 5).forEach { pr ->
+                        FilterChip(
+                            selected = photosPerRow4x6 == pr,
+                            onClick = { photosPerRow4x6 = pr },
+                            label = { Text("$pr / row") }
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(6, 8, 12, 24).forEach { c ->
+                val copyChoices = if (sheetType == "A4") listOf(6, 8, 12, 24) else listOf(5, 8, 10, 15)
+                copyChoices.forEach { c ->
                     FilterChip(selected = copies == c, onClick = { copies = c }, label = { Text("$c") })
                 }
             }
@@ -336,8 +412,17 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                         }
                         processing = true
                         processingMsg = "Creating clean $sheetType sheet..."
+                        val perRow = if (sheetType == "A4") 6 else photosPerRow4x6
                         scope.launch(Dispatchers.IO) {
-                            val out = ImageProcessor.createPassportSheetPdf(context, bmp, copies, sheetType, activeRatio)
+                            val out = ImageProcessor.createPassportSheetPdf(
+                                context = context,
+                                photo = bmp,
+                                copies = copies,
+                                sheetType = sheetType,
+                                aspectRatio = activeRatio,
+                                photosPerRow = perRow,
+                                preserveFullImage = preserveFullImage
+                            )
                             withContext(Dispatchers.Main) { resultFile = out; processing = false }
                         }
                     },
@@ -350,7 +435,11 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                         processing = true
                         processingMsg = "Saving single photo..."
                         scope.launch(Dispatchers.IO) {
-                            val single = ImageProcessor.cropToAspectRatio(bmp, activeRatio)
+                            val single = if (preserveFullImage) {
+                                ImageProcessor.stretchToAspectRatio(bmp, activeRatio, 1f)
+                            } else {
+                                ImageProcessor.cropToAspectRatio(bmp, activeRatio)
+                            }
                             val out = FileUtils.newOutputFile(context, "PassportSingle", "jpg", "Passport")
                             FileOutputStream(out).use { single.compress(Bitmap.CompressFormat.JPEG, 95, it) }
                             withContext(Dispatchers.Main) { resultFile = out; processing = false }

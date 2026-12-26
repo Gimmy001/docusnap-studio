@@ -89,17 +89,31 @@ fun MyFilesScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "My Files",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
+                    val totalSize = allFiles.sumOf { it.sizeBytes }
                     Text(
-                        text = "${allFiles.size} files stored privately on your device",
+                        text = "${allFiles.size} recent draft(s) • ${FileUtils.formatSize(totalSize)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (allFiles.isNotEmpty()) {
+                    IconButton(onClick = {
+                        val removed = FileRepository.clearAllDrafts(context)
+                        Toast.makeText(context, "Cleared $removed temp file(s)", Toast.LENGTH_SHORT).show()
+                        refresh()
+                    }) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = "Clear temp files",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
                 IconButton(onClick = { refresh() }) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")

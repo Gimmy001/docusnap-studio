@@ -95,25 +95,51 @@ object ImageProcessor {
         return out
     }
 
-    /** Generate A4 ID Card Print PDF with 1 to 4 front+back pairs and dashed cutting lines. */
+    /**
+     * Stretch/scale bitmap cleanly to exact width:height aspect ratio WITHOUT cropping off edges.
+     */
+    fun stretchToAspectRatio(src: Bitmap, targetWidth: Float, targetHeight: Float): Bitmap {
+        if (targetWidth <= 0f || targetHeight <= 0f) return src
+        val targetRatio = targetWidth / targetHeight
+        val outW: Int
+        val outH: Int
+        if (src.width.toFloat() / src.height.toFloat() >= targetRatio) {
+            outW = src.width.coerceAtLeast(100)
+            outH = (outW / targetRatio).roundToInt().coerceAtLeast(100)
+        } else {
+            outH = src.height.coerceAtLeast(100)
+            outW = (outH * targetRatio).roundToInt().coerceAtLeast(100)
+        }
+        return Bitmap.createScaledBitmap(src, outW, outH, true)
+    }
+
+    /** Generate A4 ID Card Print PDF with 1 to 4 front+back pairs and tight dashed cutting lines. */
     fun createIdCardA4Pdf(
         context: Context,
         front: Bitmap,
         back: Bitmap?,
         copies: Int,
-        prefix: String = "ID_Card_A4"
+        prefix: String = "ID_Card_A4",
+        preserveFullImage: Boolean = false
     ): File {
-        // A4 at ~150 DPI for crisp print & lightweight PDF size
-        val pageW = 1240
-        val pageH = 1754
-        // 85.6mm x 54mm at 150 DPI => 505 x 319 px
-        val cardW = 505f
-        val cardH = 319f
-        val hGap = 64f
-        val vGap = 54f
+        // High-DPI A4 (2480 x 3508 = true 300 DPI) for razor-sharp QR codes & text!
+        val pageW = 2480
+        val pageH = 3508
+        // Standard 85.6mm x 54mm at 300 DPI => 1011 x 638 px
+        val cardW = 1011f
+        val cardH = 638f
+        val hGap = 110f
+        val vGap = 96f
 
-        val frontCropped = cropToAspectRatio(front, ID_CARD_RATIO)
-        val backCropped = back?.let { cropToAspectRatio(it, ID_CARD_RATIO) }
+        val frontReady = if (preserveFullImage) {
+            stretchToAspectRatio(front, cardW, cardH)
+        } else {
+            cropToAspectRatio(front, ID_CARD_RATIO)
+        }
+        val backReady = back?.let {
+            if (preserveFullImage) stretchToAspectRatio(it, cardW, cardH)
+            else cropToAspectRatio(it, ID_CARD_RATIO)
+        }
 
         val pdf = PdfDocument()
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
@@ -121,27 +147,27 @@ object ImageProcessor {
         canvas.drawColor(Color.WHITE)
 
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(150, 158, 178)
+            color = Color.rgb(120, 128, 150)
             style = Paint.Style.STROKE
-            strokeWidth = 2f
-            pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+            strokeWidth = 3f
+            pathEffect = DashPathEffect(floatArrayOf(16f, 12f), 0f)
         }
 
-        val totalW = if (backCropped != null) cardW * 2 + hGap else cardW
+        val totalW = if (backReady != null) cardW * 2 + hGap else cardW
         val startX = (pageW - totalW) / 2f
-        val startY = 80f
+        val startY = 140f
 
         for (i in 0 until copies.coerceIn(1, 4)) {
             val y = startY + i * (cardH + vGap)
             val frontRect = RectF(startX, y, startX + cardW, y + cardH)
-            canvas.drawBitmap(frontCropped, null, frontRect, null)
-            canvas.drawRect(frontRect.left - 4f, frontRect.top - 4f, frontRect.right + 4f, frontRect.bottom + 4f, dashPaint)
+            canvas.drawBitmap(frontReady, null, frontRect, null)
+            canvas.drawRect(frontRect, dashPaint)
 
-            if (backCropped != null) {
+            if (backReady != null) {
                 val bx = startX + cardW + hGap
                 val backRect = RectF(bx, y, bx + cardW, y + cardH)
-                canvas.drawBitmap(backCropped, null, backRect, null)
-                canvas.drawRect(backRect.left - 4f, backRect.top - 4f, backRect.right + 4f, backRect.bottom + 4f, dashPaint)
+                canvas.drawBitmap(backReady, null, backRect, null)
+                canvas.drawRect(backRect, dashPaint)
             }
         }
 
@@ -152,39 +178,48 @@ object ImageProcessor {
         return outFile
     }
 
-    /** Generate Passport Photo Print Sheet (A4 or 4x6) with 6/8/12/24 copies. */
+    /**
+     * Generate Real Studio Passport Photo Print Sheet:
+     * - A4 Sheet: STRICT 6 photos per row across the top first (6 = 1 row, 8 = 6+2, 12 = 2x6, 24 = 4x6).
+     * - 4x6 Sheet: supports 5-per-row (or 3/4/5) real studio layout!
+     */
     fun createPassportSheetPdf(
         context: Context,
         photo: Bitmap,
         copies: Int,
         sheetType: String, // "A4" or "4x6"
-        aspectRatio: Float // 3.5f/4.5f for Passport, 2.0f/2.5f for Stamp
+        aspectRatio: Float, // e.g., 1.3f/1.5f for Passport
+        photosPerRow: Int = if (sheetType == "A4") 6 else 5,
+        preserveFullImage: Boolean = false
     ): File {
-        val cropped = cropToAspectRatio(photo, aspectRatio)
-        val (pageW, pageH) = if (sheetType == "4x6") 1200 to 1800 else 1240 to 1754
-        val cols = when {
-            copies <= 6 -> 3
-            copies <= 8 -> 4
-            copies <= 12 -> 4
-            else -> 6
+        val ready = if (preserveFullImage) {
+            stretchToAspectRatio(photo, aspectRatio, 1f)
+        } else {
+            cropToAspectRatio(photo, aspectRatio)
         }
-        val rows = ((copies + cols - 1) / cols).coerceAtLeast(1)
-        val margin = 48f
-        val gap = 24f
+        // High-DPI print sheet (300 DPI)
+        val (pageW, pageH) = if (sheetType == "4x6") 1800 to 1200 else 2480 to 3508
+        val cols = photosPerRow.coerceIn(1, 8)
+        val totalRows = ((copies + cols - 1) / cols).coerceAtLeast(1)
+
+        val margin = if (sheetType == "4x6") 60f else 90f
+        val gap = if (sheetType == "4x6") 28f else 36f
 
         val availW = pageW - margin * 2 - gap * (cols - 1)
-        val availH = pageH - margin * 2 - 70f - gap * (rows - 1)
         val maxCellW = availW / cols
-        val maxCellH = availH / rows
+        val photoW = maxCellW
+        val photoH = photoW / aspectRatio
 
-        val photoW: Float
-        val photoH: Float
-        if (maxCellW / maxCellH > aspectRatio) {
-            photoH = maxCellH
-            photoW = photoH * aspectRatio
+        // Safety clamp if many rows exceed page height
+        val maxAvailH = pageH - margin * 2 - gap * (totalRows - 1)
+        val finalPhotoH: Float
+        val finalPhotoW: Float
+        if (photoH * totalRows > maxAvailH) {
+            finalPhotoH = maxAvailH / totalRows
+            finalPhotoW = finalPhotoH * aspectRatio
         } else {
-            photoW = maxCellW
-            photoH = photoW / aspectRatio
+            finalPhotoW = photoW
+            finalPhotoH = photoH
         }
 
         val pdf = PdfDocument()
@@ -193,23 +228,23 @@ object ImageProcessor {
         canvas.drawColor(Color.WHITE)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(175, 182, 198)
+            color = Color.rgb(165, 172, 188)
             style = Paint.Style.STROKE
-            strokeWidth = 1.6f
+            strokeWidth = 2.5f
         }
 
-        val gridW = cols * photoW + (cols - 1) * gap
-        val startX = (pageW - gridW) / 2f
-        val startY = 48f
+        // Start cleanly from top-left aligned studio grid
+        val startX = margin
+        val startY = margin
 
         var placed = 0
-        for (r in 0 until rows) {
+        for (r in 0 until totalRows) {
             for (c in 0 until cols) {
                 if (placed >= copies) break
-                val left = startX + c * (photoW + gap)
-                val top = startY + r * (photoH + gap)
-                val dst = RectF(left, top, left + photoW, top + photoH)
-                canvas.drawBitmap(cropped, null, dst, null)
+                val left = startX + c * (finalPhotoW + gap)
+                val top = startY + r * (finalPhotoH + gap)
+                val dst = RectF(left, top, left + finalPhotoW, top + finalPhotoH)
+                canvas.drawBitmap(ready, null, dst, null)
                 canvas.drawRect(dst, borderPaint)
                 placed++
             }

@@ -72,14 +72,14 @@ object FileRepository {
             val (collection, relativePath, label) = if (isPdf) {
                 Triple(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    "${Environment.DIRECTORY_DOWNLOADS}/DocuSnap Studio",
-                    "Downloads/DocuSnap Studio"
+                    "${Environment.DIRECTORY_DOWNLOADS}/DocuSnap",
+                    "Downloads/DocuSnap"
                 )
             } else {
                 Triple(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    "${Environment.DIRECTORY_PICTURES}/DocuSnap Studio",
-                    "Gallery (Pictures/DocuSnap Studio)"
+                    "${Environment.DIRECTORY_PICTURES}/DocuSnap",
+                    "Gallery (Pictures/DocuSnap)"
                 )
             }
             val values = ContentValues().apply {
@@ -103,7 +103,7 @@ object FileRepository {
             } else {
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
             }
-            val targetDir = File(baseDir, "DocuSnap Studio")
+            val targetDir = File(baseDir, "DocuSnap")
             if (!targetDir.exists()) targetDir.mkdirs()
             val dest = File(targetDir, file.name)
             file.copyTo(dest, overwrite = true)
@@ -113,9 +113,11 @@ object FileRepository {
                 }
                 context.sendBroadcast(mediaScan)
             }
-            if (isPdf) "Saved to Downloads/DocuSnap Studio" else "Saved to Gallery"
+            if (isPdf) "Saved to Downloads/DocuSnap" else "Saved to Gallery"
         }
     }
+
+    fun clearAllDrafts(context: Context): Int = FileUtils.clearDraftCache(context)
 
     fun openFile(context: Context, file: File) {
         val uri = getUriForFile(context, file)

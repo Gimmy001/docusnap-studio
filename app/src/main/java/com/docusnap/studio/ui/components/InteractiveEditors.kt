@@ -1,7 +1,12 @@
 package com.docusnap.studio.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +35,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Brightness6
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Crop
@@ -38,6 +47,7 @@ import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Filter
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.Gradient
+import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RotateRight
@@ -63,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,8 +84,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -111,13 +126,11 @@ private enum class AdjustTool(val label: String, val icon: ImageVector) {
 }
 
 /**
- * Minimal Gallery-Style Full-Screen Studio Editor (100% On-Device).
- * Features:
- * - Direct touch-draggable thick white L-corner & mid-edge bar crop handles
- * - Aspect ratio lock + free drag of whole locked box
- * - Image zoom inside crop frame
- * - Minimal bottom mode tabs: Crop | Adjust | Filter (with Cancel / Reset / Done)
- * - Live Compare (press & hold) in Adjust mode
+ * Universal Minimal Gallery-Style Studio Editor.
+ * - Thicker white L-corner & mid-edge bars with large touch hitboxes (easy first-touch grab)
+ * - Two-finger Pinch-to-Zoom (0.5x to 4.0x) and Pan on underlying image inside the crop frame
+ * - Ratio lock (Passport 1.3x1.5, ID Card 85.6:54, etc.) while still allowing corner resize
+ * - Adjust (with live Compare button) & Filter tabs
  */
 @Composable
 fun InteractiveCropDialog(
@@ -130,18 +143,21 @@ fun InteractiveCropDialog(
     var activeCropTool by remember { mutableStateOf(CropTool.RATIO) }
     var activeAdjustTool by remember { mutableStateOf(AdjustTool.BRIGHTNESS) }
 
-    // Geometry state
     var baseRotation by remember { mutableIntStateOf(0) }
     var mirrored by remember { mutableStateOf(false) }
     var fineAngle by remember { mutableFloatStateOf(0f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
+
+    // Underlying image zoom (0.5x to 4.0x) and pan offset (normalized fraction)
+    var imgZoom by remember { mutableFloatStateOf(1f) }
+    var imgPanX by remember { mutableFloatStateOf(0f) }
+    var imgPanY by remember { mutableFloatStateOf(0f) }
+
     var selectedPreset by remember { mutableStateOf(initialRatioLabel) }
-    var lockedRatio by remember { mutableFloatStateOf(0f) } // 0 = Free
-    var customW by remember { mutableStateOf("") }
-    var customH by remember { mutableStateOf("") }
+    var lockedRatio by remember { mutableFloatStateOf(0f) }
+    var customW by remember { mutableStateOf("1.3") }
+    var customH by remember { mutableStateOf("1.5") }
     var showCustomRatioRow by remember { mutableStateOf(false) }
 
-    // Crop normalized bounds (0..1 relative to display frame)
     var left by remember { mutableFloatStateOf(0f) }
     var top by remember { mutableFloatStateOf(0f) }
     var right by remember { mutableFloatStateOf(1f) }
@@ -168,42 +184,35 @@ fun InteractiveCropDialog(
         "16:9" to 16f / 9f,
         "9:16" to 9f / 16f,
         "ID Card" to ImageProcessor.ID_CARD_RATIO,
-        "Passport" to 3.5f / 4.5f
+        "Passport" to 1.3f / 1.5f
     )
     val filterNames = listOf("Original", "Vivid", "Warm", "Cool", "Clear Doc", "B&W")
 
-    // Apply rotation + mirror + zoom crop
-    val transformed = remember(source, baseRotation, mirrored, fineAngle, zoom) {
+    // Compose base rotation, mirror, and fine angle
+    val oriented = remember(source, baseRotation, mirrored, fineAngle) {
         var bmp = source
         val totalRot = baseRotation.toFloat() + fineAngle
         if (totalRot != 0f) bmp = ImageProcessor.rotateBitmap(bmp, totalRot)
         if (mirrored) bmp = ImageProcessor.flipHorizontal(bmp)
-        if (zoom > 1.01f) {
-            val cw = (bmp.width / zoom).roundToInt().coerceAtLeast(20)
-            val ch = (bmp.height / zoom).roundToInt().coerceAtLeast(20)
-            val cx = ((bmp.width - cw) / 2).coerceAtLeast(0)
-            val cy = ((bmp.height - ch) / 2).coerceAtLeast(0)
-            bmp = Bitmap.createBitmap(bmp, cx, cy, cw, ch)
-        }
         bmp
     }
 
     val previewBitmap = remember(
-        transformed, exposure, brightness, contrast, saturation, warmth, highlights, shadows, selectedFilter
+        oriented, exposure, brightness, contrast, saturation, warmth, highlights, shadows, selectedFilter
     ) {
         val untouched = exposure == 0f && brightness == 0f && contrast == 0f &&
             saturation == 1f && warmth == 0f && highlights == 0f && shadows == 0f &&
             selectedFilter == "Original"
-        if (untouched) transformed
+        if (untouched) oriented
         else ImageProcessor.applyToneAndFilter(
-            transformed, exposure, brightness, contrast, saturation, warmth, highlights, shadows, selectedFilter
+            oriented, exposure, brightness, contrast, saturation, warmth, highlights, shadows, selectedFilter
         )
     }
 
     fun applyAspectRatio(ratio: Float) {
         lockedRatio = ratio
         if (ratio <= 0f) return
-        val imgRatio = transformed.width.toFloat() / transformed.height.toFloat()
+        val imgRatio = oriented.width.toFloat() / oriented.height.toFloat()
         if (imgRatio > ratio) {
             val normW = (ratio / imgRatio).coerceIn(0.15f, 1f)
             left = (1f - normW) / 2f
@@ -219,25 +228,50 @@ fun InteractiveCropDialog(
         }
     }
 
+    // Apply initial preset on first launch
+    remember(initialRatioLabel) {
+        presets.find { it.first == initialRatioLabel }?.second?.let { r ->
+            if (r > 0f) applyAspectRatio(r)
+        }
+        true
+    }
+
     fun resetAll() {
-        baseRotation = 0; mirrored = false; fineAngle = 0f; zoom = 1f
+        baseRotation = 0; mirrored = false; fineAngle = 0f
+        imgZoom = 1f; imgPanX = 0f; imgPanY = 0f
         left = 0f; top = 0f; right = 1f; bottom = 1f
         selectedPreset = "Free"; lockedRatio = 0f
         exposure = 0f; brightness = 0f; contrast = 0f; saturation = 1f
         warmth = 0f; highlights = 0f; shadows = 0f; selectedFilter = "Original"
     }
 
-    // Active drag handle tracker
+    fun exportCroppedBitmap(): Bitmap {
+        // Bake zoom + pan onto a canvas matching oriented dimensions, then crop [left..right, top..bottom]
+        val w = oriented.width
+        val h = oriented.height
+        val staged = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = AndroidCanvas(staged)
+        c.drawColor(AndroidColor.WHITE)
+        c.save()
+        c.translate(w / 2f + imgPanX * w, h / 2f + imgPanY * h)
+        c.scale(imgZoom, imgZoom)
+        c.drawBitmap(previewBitmap, -w / 2f, -h / 2f, AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG))
+        c.restore()
+
+        val x = (w * left).toInt().coerceIn(0, w - 10)
+        val y = (h * top).toInt().coerceIn(0, h - 10)
+        val cw = (w * (right - left)).toInt().coerceIn(10, w - x)
+        val ch = (h * (bottom - top)).toInt().coerceIn(10, h - y)
+        return Bitmap.createBitmap(staged, x, y, cw, ch)
+    }
+
     var activeHandle by remember { mutableStateOf("NONE") }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Color(0xFF0B0D12)
-        ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0D12)) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Minimal top status strip
                 Row(
@@ -248,7 +282,7 @@ fun InteractiveCropDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${((right - left) * transformed.width).roundToInt()} × ${((bottom - top) * transformed.height).roundToInt()} px",
+                        text = "${((right - left) * oriented.width).roundToInt()} × ${((bottom - top) * oriented.height).roundToInt()} px  •  ${String.format("%.1f", imgZoom)}×",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color(0xFFB8C0D9)
                     )
@@ -270,34 +304,50 @@ fun InteractiveCropDialog(
                     }
                 }
 
-                // Large Clean Preview Canvas with Direct Touch-Draggable Handles
-                val imgAspect = (transformed.width.toFloat() / transformed.height.toFloat()).coerceIn(0.45f, 2.2f)
+                // Preview Canvas with Pinch-to-Zoom/Pan + Thick High-Sensitivity Crop Handles
+                val imgAspect = (oriented.width.toFloat() / oriented.height.toFloat()).coerceIn(0.45f, 2.2f)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, gestureZoom, _ ->
+                                if (gestureZoom != 1f) {
+                                    imgZoom = (imgZoom * gestureZoom).coerceIn(0.5f, 4.0f)
+                                    imgPanX = (imgPanX + pan.x / size.width).coerceIn(-0.8f, 0.8f)
+                                    imgPanY = (imgPanY + pan.y / size.height).coerceIn(-0.8f, 0.8f)
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
                             .aspectRatio(imgAspect)
                             .fillMaxSize()
+                            .clip(RoundedCornerShape(4.dp))
                     ) {
                         Image(
-                            bitmap = (if (isComparing) transformed else previewBitmap).asImageBitmap(),
+                            bitmap = (if (isComparing) oriented else previewBitmap).asImageBitmap(),
                             contentDescription = "Studio preview",
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = imgZoom
+                                    scaleY = imgZoom
+                                    translationX = imgPanX * size.width
+                                    translationY = imgPanY * size.height
+                                },
                             contentScale = ContentScale.FillBounds
                         )
 
-                        // Direct touch crop overlay (only active on Crop tab)
                         if (activeTab == EditorTab.CROP) {
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pointerInput(lockedRatio, transformed.width, transformed.height) {
-                                        val touchTol = 0.09f
+                                    .pointerInput(lockedRatio, oriented.width, oriented.height) {
+                                        val touchTol = 0.14f // Large forgiving hitbox for effortless first-touch grab!
                                         detectDragGestures(
                                             onDragStart = { start ->
                                                 val nx = (start.x / size.width).coerceIn(0f, 1f)
@@ -307,12 +357,12 @@ fun InteractiveCropDialog(
                                                     abs(nx - right) < touchTol && abs(ny - top) < touchTol -> "TR"
                                                     abs(nx - left) < touchTol && abs(ny - bottom) < touchTol -> "BL"
                                                     abs(nx - right) < touchTol && abs(ny - bottom) < touchTol -> "BR"
-                                                    lockedRatio == 0f && abs(nx - left) < touchTol && ny in top..bottom -> "L"
-                                                    lockedRatio == 0f && abs(nx - right) < touchTol && ny in top..bottom -> "R"
-                                                    lockedRatio == 0f && abs(ny - top) < touchTol && nx in left..right -> "T"
-                                                    lockedRatio == 0f && abs(ny - bottom) < touchTol && nx in left..right -> "B"
+                                                    abs(nx - left) < touchTol && ny in top..bottom -> "L"
+                                                    abs(nx - right) < touchTol && ny in top..bottom -> "R"
+                                                    abs(ny - top) < touchTol && nx in left..right -> "T"
+                                                    abs(ny - bottom) < touchTol && nx in left..right -> "B"
                                                     nx in left..right && ny in top..bottom -> "MOVE"
-                                                    else -> "NONE"
+                                                    else -> "PAN_IMG"
                                                 }
                                             },
                                             onDragEnd = { activeHandle = "NONE" },
@@ -321,10 +371,14 @@ fun InteractiveCropDialog(
                                                 val dx = dragAmount.x / size.width
                                                 val dy = dragAmount.y / size.height
                                                 val minSize = 0.14f
-                                                val imgR = transformed.width.toFloat() / transformed.height.toFloat()
+                                                val imgR = oriented.width.toFloat() / oriented.height.toFloat()
                                                 val normAspect = if (lockedRatio > 0f) lockedRatio / imgR else 0f
 
                                                 when (activeHandle) {
+                                                    "PAN_IMG" -> {
+                                                        imgPanX = (imgPanX + dx).coerceIn(-0.8f, 0.8f)
+                                                        imgPanY = (imgPanY + dy).coerceIn(-0.8f, 0.8f)
+                                                    }
                                                     "MOVE" -> {
                                                         val w = right - left
                                                         val h = bottom - top
@@ -333,57 +387,57 @@ fun InteractiveCropDialog(
                                                         top = (top + dy).coerceIn(0f, 1f - h)
                                                         bottom = top + h
                                                     }
-                                                    "L" -> left = (left + dx).coerceIn(0f, right - minSize)
-                                                    "R" -> right = (right + dx).coerceIn(left + minSize, 1f)
-                                                    "T" -> top = (top + dy).coerceIn(0f, bottom - minSize)
-                                                    "B" -> bottom = (bottom + dy).coerceIn(top + minSize, 1f)
+                                                    "L" -> if (normAspect == 0f) left = (left + dx).coerceIn(0f, right - minSize) else {
+                                                        val nl = (left + dx).coerceIn(0f, right - minSize)
+                                                        val nh = (right - nl) / normAspect
+                                                        if (top + nh <= 1f && nh >= minSize) { left = nl; bottom = top + nh }
+                                                    }
+                                                    "R" -> if (normAspect == 0f) right = (right + dx).coerceIn(left + minSize, 1f) else {
+                                                        val nr = (right + dx).coerceIn(left + minSize, 1f)
+                                                        val nh = (nr - left) / normAspect
+                                                        if (top + nh <= 1f && nh >= minSize) { right = nr; bottom = top + nh }
+                                                    }
+                                                    "T" -> if (normAspect == 0f) top = (top + dy).coerceIn(0f, bottom - minSize) else {
+                                                        val nt = (top + dy).coerceIn(0f, bottom - minSize)
+                                                        val nw = (bottom - nt) * normAspect
+                                                        if (left + nw <= 1f && nw >= minSize) { top = nt; right = left + nw }
+                                                    }
+                                                    "B" -> if (normAspect == 0f) bottom = (bottom + dy).coerceIn(top + minSize, 1f) else {
+                                                        val nb = (bottom + dy).coerceIn(top + minSize, 1f)
+                                                        val nw = (nb - top) * normAspect
+                                                        if (left + nw <= 1f && nw >= minSize) { bottom = nb; right = left + nw }
+                                                    }
                                                     "TL" -> {
                                                         val nl = (left + dx).coerceIn(0f, right - minSize)
                                                         if (normAspect > 0f) {
-                                                            val nw = right - nl
-                                                            val nh = nw / normAspect
+                                                            val nh = (right - nl) / normAspect
                                                             val nt = bottom - nh
                                                             if (nt >= 0f && nh >= minSize) { left = nl; top = nt }
-                                                        } else {
-                                                            left = nl
-                                                            top = (top + dy).coerceIn(0f, bottom - minSize)
-                                                        }
+                                                        } else { left = nl; top = (top + dy).coerceIn(0f, bottom - minSize) }
                                                     }
                                                     "TR" -> {
                                                         val nr = (right + dx).coerceIn(left + minSize, 1f)
                                                         if (normAspect > 0f) {
-                                                            val nw = nr - left
-                                                            val nh = nw / normAspect
+                                                            val nh = (nr - left) / normAspect
                                                             val nt = bottom - nh
                                                             if (nt >= 0f && nh >= minSize) { right = nr; top = nt }
-                                                        } else {
-                                                            right = nr
-                                                            top = (top + dy).coerceIn(0f, bottom - minSize)
-                                                        }
+                                                        } else { right = nr; top = (top + dy).coerceIn(0f, bottom - minSize) }
                                                     }
                                                     "BL" -> {
                                                         val nl = (left + dx).coerceIn(0f, right - minSize)
                                                         if (normAspect > 0f) {
-                                                            val nw = right - nl
-                                                            val nh = nw / normAspect
+                                                            val nh = (right - nl) / normAspect
                                                             val nb = top + nh
                                                             if (nb <= 1f && nh >= minSize) { left = nl; bottom = nb }
-                                                        } else {
-                                                            left = nl
-                                                            bottom = (bottom + dy).coerceIn(top + minSize, 1f)
-                                                        }
+                                                        } else { left = nl; bottom = (bottom + dy).coerceIn(top + minSize, 1f) }
                                                     }
                                                     "BR" -> {
                                                         val nr = (right + dx).coerceIn(left + minSize, 1f)
                                                         if (normAspect > 0f) {
-                                                            val nw = nr - left
-                                                            val nh = nw / normAspect
+                                                            val nh = (nr - left) / normAspect
                                                             val nb = top + nh
                                                             if (nb <= 1f && nh >= minSize) { right = nr; bottom = nb }
-                                                        } else {
-                                                            right = nr
-                                                            bottom = (bottom + dy).coerceIn(top + minSize, 1f)
-                                                        }
+                                                        } else { right = nr; bottom = (bottom + dy).coerceIn(top + minSize, 1f) }
                                                     }
                                                 }
                                             }
@@ -394,41 +448,35 @@ fun InteractiveCropDialog(
                                 val t = size.height * top
                                 val r = size.width * right
                                 val b = size.height * bottom
-                                val shade = Color.Black.copy(alpha = 0.58f)
+                                val shade = Color.Black.copy(alpha = 0.56f)
 
                                 drawRect(shade, Offset(0f, 0f), Size(size.width, t))
                                 drawRect(shade, Offset(0f, b), Size(size.width, size.height - b))
                                 drawRect(shade, Offset(0f, t), Size(l, b - t))
                                 drawRect(shade, Offset(r, t), Size(size.width - r, b - t))
 
-                                // Thin white border & subtle rule-of-thirds grid
-                                drawRect(Color.White.copy(alpha = 0.85f), Offset(l, t), Size(r - l, b - t), style = Stroke(2f))
+                                drawRect(Color.White.copy(alpha = 0.90f), Offset(l, t), Size(r - l, b - t), style = Stroke(2.5f))
                                 val gw = (r - l) / 3f
                                 val gh = (b - t) / 3f
                                 for (i in 1..2) {
-                                    drawLine(Color.White.copy(alpha = 0.30f), Offset(l + gw * i, t), Offset(l + gw * i, b), 1.2f)
-                                    drawLine(Color.White.copy(alpha = 0.30f), Offset(l, t + gh * i), Offset(r, t + gh * i), 1.2f)
+                                    drawLine(Color.White.copy(alpha = 0.30f), Offset(l + gw * i, t), Offset(l + gw * i, b), 1.3f)
+                                    drawLine(Color.White.copy(alpha = 0.30f), Offset(l, t + gh * i), Offset(r, t + gh * i), 1.3f)
                                 }
 
-                                // Thick white L-shaped corner handles
-                                val cornerLen = 34f
-                                val strokeW = 7f
+                                // Extra-thick white L-shaped corner handles & mid-edge bars
+                                val cornerLen = 40f
+                                val strokeW = 10f
                                 val cColor = Color.White
-                                // TL
                                 drawLine(cColor, Offset(l, t), Offset(l + cornerLen, t), strokeW)
                                 drawLine(cColor, Offset(l, t), Offset(l, t + cornerLen), strokeW)
-                                // TR
                                 drawLine(cColor, Offset(r - cornerLen, t), Offset(r, t), strokeW)
                                 drawLine(cColor, Offset(r, t), Offset(r, t + cornerLen), strokeW)
-                                // BL
                                 drawLine(cColor, Offset(l, b), Offset(l + cornerLen, b), strokeW)
                                 drawLine(cColor, Offset(l, b - cornerLen), Offset(l, b), strokeW)
-                                // BR
                                 drawLine(cColor, Offset(r - cornerLen, b), Offset(r, b), strokeW)
                                 drawLine(cColor, Offset(r, b - cornerLen), Offset(r, b), strokeW)
 
-                                // Thick mid-edge bars (Gallery-style!)
-                                val barLen = 38f
+                                val barLen = 46f
                                 val mx = (l + r) / 2f
                                 val my = (t + b) / 2f
                                 drawLine(cColor, Offset(mx - barLen / 2, t), Offset(mx + barLen / 2, t), strokeW)
@@ -450,26 +498,15 @@ fun InteractiveCropDialog(
                 ) {
                     when (activeTab) {
                         EditorTab.CROP -> {
-                            // Quick row: Rotate, Mirror, Ratio, Straighten, Zoom
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                StudioMiniIconBtn("Rotate", Icons.Outlined.RotateRight, false) {
-                                    baseRotation = (baseRotation + 90) % 360
-                                }
-                                StudioMiniIconBtn("Mirror", Icons.Outlined.Flip, mirrored) {
-                                    mirrored = !mirrored
-                                }
-                                StudioMiniIconBtn("Ratio", Icons.Outlined.Crop, activeCropTool == CropTool.RATIO) {
-                                    activeCropTool = CropTool.RATIO
-                                }
-                                StudioMiniIconBtn("Angle", Icons.Outlined.Straighten, activeCropTool == CropTool.STRAIGHTEN) {
-                                    activeCropTool = CropTool.STRAIGHTEN
-                                }
-                                StudioMiniIconBtn("Zoom", Icons.Outlined.ZoomIn, activeCropTool == CropTool.ZOOM) {
-                                    activeCropTool = CropTool.ZOOM
-                                }
+                                StudioMiniIconBtn("Rotate", Icons.Outlined.RotateRight, false) { baseRotation = (baseRotation + 90) % 360 }
+                                StudioMiniIconBtn("Mirror", Icons.Outlined.Flip, mirrored) { mirrored = !mirrored }
+                                StudioMiniIconBtn("Ratio", Icons.Outlined.Crop, activeCropTool == CropTool.RATIO) { activeCropTool = CropTool.RATIO }
+                                StudioMiniIconBtn("Angle", Icons.Outlined.Straighten, activeCropTool == CropTool.STRAIGHTEN) { activeCropTool = CropTool.STRAIGHTEN }
+                                StudioMiniIconBtn("Zoom", Icons.Outlined.ZoomIn, activeCropTool == CropTool.ZOOM) { activeCropTool = CropTool.ZOOM }
                             }
 
                             when (activeCropTool) {
@@ -497,10 +534,7 @@ fun InteractiveCropDialog(
                                         }
                                     }
                                     if (showCustomRatioRow) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             OutlinedTextField(
                                                 value = customW,
                                                 onValueChange = { customW = it.filter { c -> c.isDigit() || c == '.' } },
@@ -527,17 +561,12 @@ fun InteractiveCropDialog(
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(10.dp)
-                                            ) { Text("Lock") }
+                                            ) { Text("Set") }
                                         }
                                     }
                                 }
                                 CropTool.STRAIGHTEN -> {
-                                    Text(
-                                        "Straighten: ${fineAngle.roundToInt()}°",
-                                        color = Color(0xFFFFCA28),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                                    )
+                                    Text("Straighten: ${fineAngle.roundToInt()}°", color = Color(0xFFFFCA28), style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
                                     Slider(
                                         value = fineAngle,
                                         onValueChange = { fineAngle = it },
@@ -546,16 +575,11 @@ fun InteractiveCropDialog(
                                     )
                                 }
                                 CropTool.ZOOM -> {
-                                    Text(
-                                        "Zoom: ${String.format("%.2f", zoom)}×",
-                                        color = Color(0xFFFFCA28),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                                    )
+                                    Text("Image Zoom: ${String.format("%.2f", imgZoom)}×  (or pinch with 2 fingers)", color = Color(0xFFFFCA28), style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
                                     Slider(
-                                        value = zoom,
-                                        onValueChange = { zoom = it },
-                                        valueRange = 1f..3f,
+                                        value = imgZoom,
+                                        onValueChange = { imgZoom = it },
+                                        valueRange = 0.5f..4.0f,
                                         colors = SliderDefaults.colors(thumbColor = Color(0xFFFFCA28), activeTrackColor = Color(0xFFFFCA28))
                                     )
                                 }
@@ -565,19 +589,10 @@ fun InteractiveCropDialog(
                         EditorTab.ADJUST -> {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(AdjustTool.entries) { tool ->
-                                    StudioMiniIconBtn(
-                                        label = tool.label,
-                                        icon = tool.icon,
-                                        selected = activeAdjustTool == tool
-                                    ) {
+                                    StudioMiniIconBtn(tool.label, tool.icon, activeAdjustTool == tool) {
                                         if (tool == AdjustTool.AUTO) {
-                                            exposure = 0.12f
-                                            brightness = 0.08f
-                                            contrast = 0.16f
-                                            saturation = 1.12f
-                                        } else {
-                                            activeAdjustTool = tool
-                                        }
+                                            exposure = 0.12f; brightness = 0.08f; contrast = 0.16f; saturation = 1.12f
+                                        } else activeAdjustTool = tool
                                     }
                                 }
                             }
@@ -615,60 +630,31 @@ fun InteractiveCropDialog(
                         }
                     }
 
-                    // Minimal Mode Switcher: Crop | Adjust | Filter
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         EditorTab.entries.forEach { tab ->
                             val sel = activeTab == tab
                             Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { activeTab = tab }
-                                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { activeTab = tab }.padding(horizontal = 18.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (sel) Color(0xFFFFCA28) else Color(0xFF9AA4BF),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (sel) Color(0xFFFFCA28) else Color(0xFF9AA4BF)
-                                )
+                                Icon(tab.icon, contentDescription = tab.label, tint = if (sel) Color(0xFFFFCA28) else Color(0xFF9AA4BF), modifier = Modifier.size(22.dp))
+                                Text(tab.label, style = MaterialTheme.typography.bodySmall, color = if (sel) Color(0xFFFFCA28) else Color(0xFF9AA4BF))
                             }
                         }
                     }
 
-                    // Bottom Cancel • Reset • Done Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = onDismiss) {
-                            Text("Cancel", color = Color(0xFFFFCA28), fontWeight = FontWeight.SemiBold)
-                        }
-                        IconButton(onClick = { resetAll() }) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Reset", tint = Color.White)
-                        }
+                        TextButton(onClick = onDismiss) { Text("Cancel", color = Color(0xFFFFCA28), fontWeight = FontWeight.SemiBold) }
+                        IconButton(onClick = { resetAll() }) { Icon(Icons.Outlined.Refresh, contentDescription = "Reset", tint = Color.White) }
                         Button(
-                            onClick = {
-                                val x = (previewBitmap.width * left).toInt().coerceIn(0, previewBitmap.width - 10)
-                                val y = (previewBitmap.height * top).toInt().coerceIn(0, previewBitmap.height - 10)
-                                val cw = (previewBitmap.width * (right - left)).toInt().coerceIn(10, previewBitmap.width - x)
-                                val ch = (previewBitmap.height * (bottom - top)).toInt().coerceIn(10, previewBitmap.height - y)
-                                onApply(Bitmap.createBitmap(previewBitmap, x, y, cw, ch))
-                            },
+                            onClick = { onApply(exportCroppedBitmap()) },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFCA28), contentColor = Color.Black),
                             shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Done", fontWeight = FontWeight.Bold)
-                        }
+                        ) { Text("Done", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -677,44 +663,26 @@ fun InteractiveCropDialog(
 }
 
 @Composable
-private fun StudioMiniIconBtn(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+private fun StudioMiniIconBtn(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(if (selected) Color(0xFFFFCA28) else Color(0xFF1F2533), CircleShape),
+            modifier = Modifier.size(40.dp).background(if (selected) Color(0xFFFFCA28) else Color(0xFF1F2533), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) Color.Black else Color.White,
-                modifier = Modifier.size(20.dp)
-            )
+            Icon(icon, contentDescription = label, tint = if (selected) Color.Black else Color.White, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.height(3.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (selected) Color(0xFFFFCA28) else Color(0xFFB5BDD2),
-            maxLines = 1
-        )
+        Text(label, style = MaterialTheme.typography.bodySmall, color = if (selected) Color(0xFFFFCA28) else Color(0xFFB5BDD2), maxLines = 1)
     }
 }
 
 /**
- * Full HSV Color Picker Dialog so users can choose any background color beyond presets.
+ * Full HSV Color Picker Dialog:
+ * - Rainbow Hue bar IS directly draggable/tappable with a crisp white thumb (no redundant second slider!)
+ * - Collapsible Hex color code input box (closed by default, opens when tapped)
  */
 @Composable
 fun FullColorPickerDialog(
@@ -726,8 +694,13 @@ fun FullColorPickerDialog(
     var hue by remember { mutableFloatStateOf(initHsv[0]) }
     var sat by remember { mutableFloatStateOf(initHsv[1]) }
     var value by remember { mutableFloatStateOf(initHsv[2]) }
+    var showHexInput by remember { mutableStateOf(false) }
+
     val selectedColorInt = remember(hue, sat, value) {
         AndroidColor.HSVToColor(floatArrayOf(hue, sat, value))
+    }
+    var hexText by remember(selectedColorInt) {
+        mutableStateOf(String.format("#%06X", 0xFFFFFF and selectedColorInt))
     }
 
     val quickSwatches = listOf(
@@ -740,40 +713,68 @@ fun FullColorPickerDialog(
     )
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Pick Background Color", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color(selectedColorInt))
-                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = showHexInput,
+                            onClick = { showHexInput = !showHexInput },
+                            label = { Text(hexText, style = MaterialTheme.typography.labelSmall) }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(selectedColorInt))
+                                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        )
+                    }
                 }
 
+                if (showHexInput) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = hexText,
+                            onValueChange = { hexText = it.take(7) },
+                            label = { Text("Hex Code (#RRGGBB)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    val c = AndroidColor.parseColor(if (hexText.startsWith("#")) hexText else "#$hexText")
+                                    val arr = FloatArray(3)
+                                    AndroidColor.colorToHSV(c, arr)
+                                    hue = arr[0]; sat = arr[1]; value = arr[2]
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Apply") }
+                    }
+                }
+
+                // Saturation / Value Box
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(170.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.White, Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f))))
-                            )
-                        )
+                        .background(Brush.horizontalGradient(listOf(Color.White, Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f))))))
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                        .pointerInput(hue) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                sat = (change.position.x / size.width).coerceIn(0f, 1f)
+                                value = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
+                            }
+                        }
                         .pointerInput(hue) {
                             detectTapGestures { offset ->
                                 sat = (offset.x / size.width).coerceIn(0f, 1f)
@@ -782,37 +783,46 @@ fun FullColorPickerDialog(
                         }
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
-                            color = Color.White,
-                            radius = 12f,
-                            center = Offset(size.width * sat, size.height * (1f - value)),
-                            style = Stroke(width = 4f)
-                        )
+                        drawCircle(Color.White, radius = 13f, center = Offset(size.width * sat, size.height * (1f - value)), style = Stroke(4f))
                     }
                 }
 
-                Text("Color Hue: ${hue.toInt()}°", style = MaterialTheme.typography.bodySmall)
+                // Working Draggable Rainbow Hue Bar (with crisp thumb directly on gradient!)
+                Text("Hue: ${hue.toInt()}°", style = MaterialTheme.typography.bodySmall)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(15.dp))
                         .background(
                             Brush.horizontalGradient(
                                 listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
                             )
                         )
-                )
-                Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                hue = (offset.x / size.width * 360f).coerceIn(0f, 360f)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                hue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
+                            }
+                        }
                 ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val thumbX = (hue / 360f) * size.width
+                        drawCircle(Color.White, radius = 14f, center = Offset(thumbX, size.height / 2f))
+                        drawCircle(Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f))), radius = 9f, center = Offset(thumbX, size.height / 2f))
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     quickSwatches.forEach { c ->
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
                                 .background(Color(c))
                                 .border(1.dp, Color.Gray, CircleShape)
@@ -825,18 +835,185 @@ fun FullColorPickerDialog(
                     }
                 }
 
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
+                    Button(onClick = { onColorSelected(selectedColorInt) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Use Color") }
+                }
+            }
+        }
+    }
+}
+
+private enum class TouchUpMode(val label: String, val icon: ImageVector) {
+    ERASER("Brush Erase", Icons.Outlined.Brush),
+    LASSO("Lasso Erase", Icons.Outlined.Gesture),
+    EYEDROPPER("Color Erase", Icons.Outlined.Colorize)
+}
+
+/**
+ * Zoomable Manual Background Touch-Up Dialog for Passport Photos after AI BG Removal.
+ * Supports Brush Eraser, Lasso Selection Eraser, Eyedropper Tap-to-Erase, and Undo!
+ */
+@Composable
+fun ManualTouchUpDialog(
+    source: Bitmap,
+    onDismiss: () -> Unit,
+    onApply: (Bitmap) -> Unit
+) {
+    var working by remember { mutableStateOf(source.copy(Bitmap.Config.ARGB_8888, true)) }
+    val undoStack = remember { mutableStateListOf<Bitmap>() }
+    var mode by remember { mutableStateOf(TouchUpMode.ERASER) }
+    var brushRadius by remember { mutableFloatStateOf(36f) }
+    var colorTolerance by remember { mutableFloatStateOf(42f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val lassoPoints = remember { mutableStateListOf<Offset>() }
+
+    fun pushUndo() {
+        undoStack.add(working.copy(Bitmap.Config.ARGB_8888, true))
+        if (undoStack.size > 10) undoStack.removeAt(0)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0E121A)) {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                        Text("Cancel")
+                    Text("Manual BG Touch-Up", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    IconButton(
+                        onClick = { if (undoStack.isNotEmpty()) working = undoStack.removeAt(undoStack.lastIndex) },
+                        enabled = undoStack.isNotEmpty()
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray)
                     }
+                }
+
+                val aspect = (working.width.toFloat() / working.height.toFloat()).coerceIn(0.55f, 1.8f)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF1F2430)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(aspect)
+                            .fillMaxSize()
+                            .graphicsLayer { scaleX = zoom; scaleY = zoom }
+                            .pointerInput(mode, brushRadius, colorTolerance, working) {
+                                when (mode) {
+                                    TouchUpMode.ERASER -> {
+                                        detectDragGestures(
+                                            onDragStart = { pushUndo() },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                val px = (change.position.x / size.width * working.width)
+                                                val py = (change.position.y / size.height * working.height)
+                                                val next = working.copy(Bitmap.Config.ARGB_8888, true)
+                                                val c = AndroidCanvas(next)
+                                                val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                                                    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                                                }
+                                                c.drawCircle(px, py, brushRadius, p)
+                                                working = next
+                                            }
+                                        )
+                                    }
+                                    TouchUpMode.LASSO -> {
+                                        detectDragGestures(
+                                            onDragStart = { offset -> lassoPoints.clear(); lassoPoints.add(offset) },
+                                            onDrag = { change, _ -> change.consume(); lassoPoints.add(change.position) },
+                                            onDragEnd = {
+                                                if (lassoPoints.size > 3) {
+                                                    pushUndo()
+                                                    val next = working.copy(Bitmap.Config.ARGB_8888, true)
+                                                    val c = AndroidCanvas(next)
+                                                    val ap = AndroidPath().apply {
+                                                        val f = lassoPoints.first()
+                                                        moveTo(f.x / size.width * working.width, f.y / size.height * working.height)
+                                                        lassoPoints.drop(1).forEach { pt ->
+                                                            lineTo(pt.x / size.width * working.width, pt.y / size.height * working.height)
+                                                        }
+                                                        close()
+                                                    }
+                                                    val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                                                        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                                                    }
+                                                    c.drawPath(ap, p)
+                                                    working = next
+                                                }
+                                                lassoPoints.clear()
+                                            }
+                                        )
+                                    }
+                                    TouchUpMode.EYEDROPPER -> {
+                                        detectTapGestures { offset ->
+                                            pushUndo()
+                                            val px = (offset.x / size.width * working.width).toInt().coerceIn(0, working.width - 1)
+                                            val py = (offset.y / size.height * working.height).toInt().coerceIn(0, working.height - 1)
+                                            val target = working.getPixel(px, py)
+                                            working = ImageProcessor.makePaperTransparent(working, target, colorTolerance.toInt())
+                                        }
+                                    }
+                                }
+                            }
+                    ) {
+                        Image(bitmap = working.asImageBitmap(), contentDescription = "Touch-up preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                        if (lassoPoints.size > 1) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val path = Path().apply {
+                                    moveTo(lassoPoints.first().x, lassoPoints.first().y)
+                                    lassoPoints.drop(1).forEach { lineTo(it.x, it.y) }
+                                }
+                                drawPath(path, Color(0xFFFFCA28), style = Stroke(4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            }
+                        }
+                    }
+                }
+
+                // Mode selector
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TouchUpMode.entries.forEach { m ->
+                        FilterChip(
+                            selected = mode == m,
+                            onClick = { mode = m },
+                            label = { Text(m.label, maxLines = 1) },
+                            leadingIcon = { Icon(m.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(if (mode == TouchUpMode.EYEDROPPER) "Tolerance: ${colorTolerance.toInt()}" else "Brush: ${brushRadius.toInt()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        if (mode == TouchUpMode.EYEDROPPER) {
+                            Slider(value = colorTolerance, onValueChange = { colorTolerance = it }, valueRange = 12f..120f)
+                        } else {
+                            Slider(value = brushRadius, onValueChange = { brushRadius = it }, valueRange = 12f..95f)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Zoom: ${String.format("%.1f", zoom)}×", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..3.5f)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
                     Button(
-                        onClick = { onColorSelected(selectedColorInt) },
+                        onClick = { onApply(working) },
                         modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFCA28), contentColor = Color.Black),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Use Color") }
+                    ) { Text("Done", fontWeight = FontWeight.Bold) }
                 }
             }
         }

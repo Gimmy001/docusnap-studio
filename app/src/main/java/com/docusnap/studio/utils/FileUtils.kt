@@ -16,10 +16,29 @@ import java.util.Locale
 object FileUtils {
 
     fun getStudioDir(context: Context, subFolder: String = ""): File {
-        val base = File(context.filesDir, "DocuSnap")
+        val base = File(context.cacheDir, "DocuSnapDrafts")
         val target = if (subFolder.isBlank()) base else File(base, subFolder)
         if (!target.exists()) target.mkdirs()
         return target
+    }
+
+    fun cleanupOldDrafts(context: Context, maxAgeMillis: Long = 24L * 60L * 60L * 1000L) {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - maxAgeMillis
+            getStudioDir(context).walkBottomUp().forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) f.delete()
+            }
+        }
+    }
+
+    fun clearDraftCache(context: Context): Int {
+        var count = 0
+        runCatching {
+            getStudioDir(context).walkBottomUp().forEach { f ->
+                if (f.isFile && f.delete()) count++
+            }
+        }
+        return count
     }
 
     fun newOutputFile(context: Context, prefix: String, ext: String, subFolder: String = ""): File {

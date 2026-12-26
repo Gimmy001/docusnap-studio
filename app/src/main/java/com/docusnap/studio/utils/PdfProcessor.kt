@@ -312,7 +312,7 @@ object PdfProcessor {
         }
     }
 
-    /** Stamp a transparent E-Signature bitmap onto a chosen PDF page corner. */
+    /** Stamp a transparent E-Signature bitmap onto a chosen PDF page with rotation & stretch support. */
     fun stampSignatureOnPdf(
         context: Context,
         uri: Uri,
@@ -320,21 +320,28 @@ object PdfProcessor {
         pageIndexZeroBased: Int,
         xPercent: Float,
         yPercent: Float,
-        widthPercent: Float = 0.28f
+        widthPercent: Float = 0.28f,
+        heightRatioScale: Float = 1f,
+        rotationDegrees: Float = 0f
     ): File {
         val temp = FileUtils.copyUriToTempFile(context, uri, "pdf")
         try {
+            val readySig = if (rotationDegrees != 0f) {
+                ImageProcessor.rotateBitmap(signatureBitmap, rotationDegrees)
+            } else {
+                signatureBitmap
+            }
             PDDocument.load(temp).use { doc ->
                 val idx = pageIndexZeroBased.coerceIn(0, doc.numberOfPages - 1)
                 val page = doc.getPage(idx)
                 val box = page.mediaBox
-                val drawW = box.width * widthPercent.coerceIn(0.1f, 0.6f)
-                val ratio = signatureBitmap.height.toFloat() / signatureBitmap.width.coerceAtLeast(1)
+                val drawW = box.width * widthPercent.coerceIn(0.08f, 0.75f)
+                val ratio = (readySig.height.toFloat() / readySig.width.coerceAtLeast(1)) * heightRatioScale.coerceIn(0.35f, 2.5f)
                 val drawH = drawW * ratio
                 val x = (box.width - drawW) * xPercent.coerceIn(0f, 1f)
                 val y = (box.height - drawH) * (1f - yPercent.coerceIn(0f, 1f))
 
-                val pdImg = LosslessFactory.createFromImage(doc, signatureBitmap)
+                val pdImg = LosslessFactory.createFromImage(doc, readySig)
                 PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
                     cs.drawImage(pdImg, x, y, drawW, drawH)
                 }

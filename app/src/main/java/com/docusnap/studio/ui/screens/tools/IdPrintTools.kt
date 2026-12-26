@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Badge
@@ -41,9 +42,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,7 +82,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-// Tool 1: Aadhaar / ID Card A4 Print Layout (with interactive crop editor & clean output)
+// Tool 1: Aadhaar / ID Card A4 Print Layout (with interactive crop editor, stretch WxH Set button & clean 300 DPI output)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IdCardA4PrintScreen(onBack: () -> Unit) {
@@ -88,6 +91,10 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     var frontBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var backBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cropTarget by remember { mutableStateOf<String?>(null) } // "front" or "back"
+    var customWidthText by remember { mutableStateOf("85.6") }
+    var customHeightText by remember { mutableStateOf("54") }
+    var preserveFullImage by remember { mutableStateOf(false) }
+    var sizeAppliedNote by remember { mutableStateOf<String?>(null) }
     var copies by remember { mutableIntStateOf(1) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -96,11 +103,13 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     val frontPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val bmp = FileUtils.decodeBitmap(context, uri, 2000)
+                val bmp = FileUtils.decodeBitmap(context, uri, 2200)
                 withContext(Dispatchers.Main) {
                     if (bmp != null) {
                         frontBitmap = bmp
-                        cropTarget = "front" // Automatically open crop editor to remove extra background!
+                        cropTarget = "front"
+                        preserveFullImage = false
+                        sizeAppliedNote = null
                         resultFile = null
                         error = null
                     }
@@ -111,11 +120,13 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     val backPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val bmp = FileUtils.decodeBitmap(context, uri, 2000)
+                val bmp = FileUtils.decodeBitmap(context, uri, 2200)
                 withContext(Dispatchers.Main) {
                     if (bmp != null) {
                         backBitmap = bmp
                         cropTarget = "back"
+                        preserveFullImage = false
+                        sizeAppliedNote = null
                         resultFile = null
                         error = null
                     }
@@ -146,7 +157,7 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
         subtitle = "Crop front & back cleanly, print on A4",
         onBack = onBack,
         isProcessing = processing,
-        processingLabel = "Generating clean A4 PDF..."
+        processingLabel = "Generating clean 300 DPI A4 PDF..."
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("1. Pick & Crop Card Sides", style = MaterialTheme.typography.titleMedium)
@@ -178,7 +189,7 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
                                     .height(98.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { cropTarget = "front" },
-                                contentScale = ContentScale.Crop
+                                contentScale = if (preserveFullImage) ContentScale.FillBounds else ContentScale.Fit
                             )
                             Spacer(Modifier.height(6.dp))
                             OutlinedButton(
@@ -202,7 +213,7 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
                                     .height(98.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { cropTarget = "back" },
-                                contentScale = ContentScale.Crop
+                                contentScale = if (preserveFullImage) ContentScale.FillBounds else ContentScale.Fit
                             )
                             Spacer(Modifier.height(6.dp))
                             OutlinedButton(
@@ -221,7 +232,56 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
         }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("2. Copies on A4 Sheet", style = MaterialTheme.typography.titleMedium)
+            Text("2. Stretch-to-Fit Size (Optional, No Crop)", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customWidthText,
+                    onValueChange = { customWidthText = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Width") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = customHeightText,
+                    onValueChange = { customHeightText = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Height") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        val w = customWidthText.toFloatOrNull()
+                        val h = customHeightText.toFloatOrNull()
+                        if (w == null || h == null || w <= 0f || h <= 0f) {
+                            error = "Enter valid Width and Height numbers."
+                            return@Button
+                        }
+                        if (frontBitmap == null && backBitmap == null) {
+                            error = "Select a card image first."
+                            return@Button
+                        }
+                        error = null
+                        frontBitmap = frontBitmap?.let { ImageProcessor.stretchToAspectRatio(it, w, h) }
+                        backBitmap = backBitmap?.let { ImageProcessor.stretchToAspectRatio(it, w, h) }
+                        preserveFullImage = true
+                        sizeAppliedNote = "Stretched cleanly to $customWidthText × $customHeightText without cropping."
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Set") }
+            }
+            sizeAppliedNote?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("3. Copies on A4 Sheet", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (1..4).forEach { count ->
@@ -244,7 +304,13 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
                     error = null
                     scope.launch(Dispatchers.IO) {
                         try {
-                            val out = ImageProcessor.createIdCardA4Pdf(context, f, backBitmap, copies)
+                            val out = ImageProcessor.createIdCardA4Pdf(
+                                context = context,
+                                front = f,
+                                back = backBitmap,
+                                copies = copies,
+                                preserveFullImage = preserveFullImage
+                            )
                             withContext(Dispatchers.Main) { resultFile = out }
                         } catch (e: Exception) {
                             withContext(Dispatchers.Main) { error = e.message ?: "Failed to generate PDF" }
@@ -265,7 +331,7 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 2: Smart e-Card Slicer (e-Aadhaar / e-PAN / e-Voter with direct touch-draggable cut box)
+// Tool 2: Smart 300 DPI e-Card Slicer (e-Aadhaar / e-PAN / e-Voter with accurate auto-snap & thick draggable handles)
 @Composable
 fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -274,9 +340,10 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     var cardPreset by remember { mutableStateOf("e-Aadhaar") }
     var leftEdge by remember { mutableFloatStateOf(0.03f) }
     var rightEdge by remember { mutableFloatStateOf(0.97f) }
-    var topEdge by remember { mutableFloatStateOf(0.70f) }
+    var topEdge by remember { mutableFloatStateOf(0.72f) }
     var bottomEdge by remember { mutableFloatStateOf(0.96f) }
     var splitFrontBack by remember { mutableStateOf(true) }
+    var lockIdRatio by remember { mutableStateOf(false) }
     var copies by remember { mutableIntStateOf(1) }
     var activeHandle by remember { mutableStateOf("NONE") }
     var processing by remember { mutableStateOf(false) }
@@ -287,18 +354,20 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
         cardPreset = name
         when (name) {
             "e-PAN" -> {
+                // Bottom front/back card region on e-PAN PDF
                 leftEdge = 0.05f; rightEdge = 0.95f
-                topEdge = 0.68f; bottomEdge = 0.95f
+                topEdge = 0.70f; bottomEdge = 0.95f
                 splitFrontBack = true
             }
             "e-Voter" -> {
+                // Upper-half front/back card region on e-EPIC PDF (ignores bottom instructions block!)
                 leftEdge = 0.04f; rightEdge = 0.96f
-                topEdge = 0.56f; bottomEdge = 0.92f
+                topEdge = 0.08f; bottomEdge = 0.28f
                 splitFrontBack = true
             }
             else -> { // e-Aadhaar
                 leftEdge = 0.03f; rightEdge = 0.97f
-                topEdge = 0.70f; bottomEdge = 0.96f
+                topEdge = 0.72f; bottomEdge = 0.96f
                 splitFrontBack = true
             }
         }
@@ -309,7 +378,8 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
             processing = true
             error = null
             scope.launch(Dispatchers.IO) {
-                val rendered = PdfProcessor.renderPagePreview(context, uri, 0, scale = 2.0f)
+                // Render at true high-DPI (~300 DPI for A4 PDF pages ~595pt wide -> ~1900-2200px wide)
+                val rendered = PdfProcessor.renderPagePreview(context, uri, 0, scale = 3.2f)
                 withContext(Dispatchers.Main) {
                     processing = false
                     if (rendered != null) {
@@ -326,7 +396,7 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     val imgPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val bmp = FileUtils.decodeBitmap(context, uri, 2200)
+                val bmp = FileUtils.decodeBitmap(context, uri, 2600)
                 withContext(Dispatchers.Main) { fullPage = bmp; resultFile = null; error = null }
             }
         }
@@ -334,10 +404,10 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
 
     ToolScaffold(
         title = "e-Card Slicer",
-        subtitle = "Slice e-Aadhaar, e-PAN & e-Voter cards to A4",
+        subtitle = "300 DPI e-Aadhaar, e-PAN & e-Voter slicer",
         onBack = onBack,
         isProcessing = processing,
-        processingLabel = "Slicing card area..."
+        processingLabel = "Rendering 300 DPI card area..."
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("1. Choose Card Type & File", style = MaterialTheme.typography.titleMedium)
@@ -371,10 +441,12 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
 
         fullPage?.let { page ->
             val aspect = (page.width.toFloat() / page.height.toFloat()).coerceIn(0.55f, 1.8f)
+            val targetPairRatio = if (splitFrontBack) ImageProcessor.ID_CARD_RATIO * 2f else ImageProcessor.ID_CARD_RATIO
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text("2. Drag Corners / Edges Over Card", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Touch & drag any corner, edge, or inside the green box to align it.",
+                    if (cardPreset == "e-Voter") "Auto-snapped to upper-half e-EPIC cards (instructions excluded)."
+                    else "Touch & drag any thick corner, edge, or inside the green box to fine-tune.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -382,7 +454,7 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(310.dp)
+                        .height(340.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF141824)),
                     contentAlignment = Alignment.Center
@@ -397,8 +469,8 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(page) {
-                                    val tol = 0.085f
+                                .pointerInput(page, lockIdRatio, splitFrontBack) {
+                                    val tol = 0.13f
                                     detectDragGestures(
                                         onDragStart = { start ->
                                             val nx = (start.x / size.width).coerceIn(0f, 1f)
@@ -421,7 +493,7 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                                             change.consume()
                                             val dx = drag.x / size.width
                                             val dy = drag.y / size.height
-                                            val minS = 0.12f
+                                            val minS = 0.10f
                                             when (activeHandle) {
                                                 "MOVE" -> {
                                                     val w = rightEdge - leftEdge
@@ -431,8 +503,20 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                                                     topEdge = (topEdge + dy).coerceIn(0f, 1f - h)
                                                     bottomEdge = topEdge + h
                                                 }
-                                                "L" -> leftEdge = (leftEdge + dx).coerceIn(0f, rightEdge - minS)
-                                                "R" -> rightEdge = (rightEdge + dx).coerceIn(leftEdge + minS, 1f)
+                                                "L" -> {
+                                                    leftEdge = (leftEdge + dx).coerceIn(0f, rightEdge - minS)
+                                                    if (lockIdRatio) {
+                                                        val hNorm = ((rightEdge - leftEdge) * page.width / targetPairRatio / page.height).coerceIn(minS, 1f - topEdge)
+                                                        bottomEdge = (topEdge + hNorm).coerceAtMost(1f)
+                                                    }
+                                                }
+                                                "R" -> {
+                                                    rightEdge = (rightEdge + dx).coerceIn(leftEdge + minS, 1f)
+                                                    if (lockIdRatio) {
+                                                        val hNorm = ((rightEdge - leftEdge) * page.width / targetPairRatio / page.height).coerceIn(minS, 1f - topEdge)
+                                                        bottomEdge = (topEdge + hNorm).coerceAtMost(1f)
+                                                    }
+                                                }
                                                 "T" -> topEdge = (topEdge + dy).coerceIn(0f, bottomEdge - minS)
                                                 "B" -> bottomEdge = (bottomEdge + dy).coerceIn(topEdge + minS, 1f)
                                                 "TL" -> { leftEdge = (leftEdge + dx).coerceIn(0f, rightEdge - minS); topEdge = (topEdge + dy).coerceIn(0f, bottomEdge - minS) }
@@ -454,15 +538,21 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                             drawRect(Color.Black.copy(alpha = 0.50f), Offset(r, t), Size(size.width - r, b - t))
 
                             val green = Color(0xFF00E676)
-                            drawRect(green, Offset(l, t), Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)), style = Stroke(width = 3f))
-                            // Corner circles for easy grabbing
+                            drawRect(green, Offset(l, t), Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)), style = Stroke(width = 5f))
+                            // Thick edge midpoint bars
+                            val midX = (l + r) / 2f
+                            val midY = (t + b) / 2f
+                            drawLine(green, Offset(midX - 24f, t), Offset(midX + 24f, t), strokeWidth = 9f)
+                            drawLine(green, Offset(midX - 24f, b), Offset(midX + 24f, b), strokeWidth = 9f)
+                            drawLine(green, Offset(l, midY - 24f), Offset(l, midY + 24f), strokeWidth = 9f)
+                            drawLine(green, Offset(r, midY - 24f), Offset(r, midY + 24f), strokeWidth = 9f)
+                            // Large corner circles for effortless first-touch grabbing
                             listOf(Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b)).forEach { pt ->
-                                drawCircle(green, radius = 11f, center = pt)
-                                drawCircle(Color.White, radius = 5f, center = pt)
+                                drawCircle(green, radius = 15f, center = pt)
+                                drawCircle(Color.White, radius = 7f, center = pt)
                             }
                             if (splitFrontBack) {
-                                val mid = (l + r) / 2f
-                                drawLine(green, Offset(mid, t), Offset(mid, b), strokeWidth = 2.5f)
+                                drawLine(green, Offset(midX, t), Offset(midX, b), strokeWidth = 3.5f)
                             }
                         }
                     }
@@ -475,6 +565,14 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                 ) {
                     Text("Split Middle into Front & Back", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = splitFrontBack, onCheckedChange = { splitFrontBack = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Lock ID Card Ratio (85.6:54)", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = lockIdRatio, onCheckedChange = { lockIdRatio = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..3).forEach { count ->
@@ -496,14 +594,14 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                                 val w = (page.width * (rightEdge - leftEdge)).toInt().coerceIn(20, page.width - x)
                                 val h = (page.height * (bottomEdge - topEdge)).toInt().coerceIn(20, page.height - y)
                                 val slice = Bitmap.createBitmap(page, x, y, w, h)
-                                val prefix = "${cardPreset.replace("-", "")}_A4"
+                                val prefix = "${cardPreset.replace("-", "")}_300DPI_A4"
                                 val out = if (splitFrontBack) {
                                     val mid = slice.width / 2
                                     val front = Bitmap.createBitmap(slice, 0, 0, mid, slice.height)
                                     val back = Bitmap.createBitmap(slice, mid, 0, slice.width - mid, slice.height)
-                                    ImageProcessor.createIdCardA4Pdf(context, front, back, copies, prefix)
+                                    ImageProcessor.createIdCardA4Pdf(context, front, back, copies, prefix, preserveFullImage = true)
                                 } else {
-                                    ImageProcessor.createIdCardA4Pdf(context, slice, null, copies, prefix)
+                                    ImageProcessor.createIdCardA4Pdf(context, slice, null, copies, prefix, preserveFullImage = true)
                                 }
                                 withContext(Dispatchers.Main) { resultFile = out }
                             } catch (e: Exception) {
@@ -516,7 +614,7 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Arrange $cardPreset on Clean A4 PDF")
+                    Text("Arrange $cardPreset on 300 DPI A4 PDF")
                 }
             }
         }
