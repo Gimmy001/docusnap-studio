@@ -1,0 +1,367 @@
+package com.docusnap.studio.utils
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Build
+import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+object ImageProcessor {
+
+    /** Standard ISO/IEC 7810 ID-1 card aspect ratio: 85.6mm x 54mm */
+    const val ID_CARD_RATIO = 85.6f / 54f
+
+    fun cropToAspectRatio(src: Bitmap, targetRatio: Float): Bitmap {
+        val srcRatio = src.width.toFloat() / src.height.toFloat()
+        val cropW: Int
+        val cropH: Int
+        if (srcRatio > targetRatio) {
+            cropH = src.height
+            cropW = (cropH * targetRatio).roundToInt().coerceAtMost(src.width)
+        } else {
+            cropW = src.width
+            cropH = (cropW / targetRatio).roundToInt().coerceAtMost(src.height)
+        }
+        val x = ((src.width - cropW) / 2).coerceAtLeast(0)
+        val y = ((src.height - cropH) / 2).coerceAtLeast(0)
+        return Bitmap.createBitmap(src, x, y, cropW, cropH)
+    }
+
+    fun rotateBitmap(src: Bitmap, degrees: Float): Bitmap {
+        val matrix = android.graphics.Matrix().apply { postRotate(degrees) }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+    }
+
+    /** High-contrast Xerox / B&W document enhancer for faded papers. */
+    fun applyXeroxCleanup(src: Bitmap, contrast: Float = 1.85f, brightness: Float = -35f, binaryThreshold: Boolean = true): Bitmap {
+        val gray = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(gray)
+        val cm = ColorMatrix().apply {
+            setSaturation(0f)
+            val cMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, brightness,
+                    0f, contrast, 0f, 0f, brightness,
+                    0f, 0f, contrast, 0f, brightness,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            postConcat(cMatrix)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(cm)
+        }
+        canvas.drawBitmap(src, 0f, 0f, paint)
+
+        if (!binaryThreshold) return gray
+
+        val w = gray.width
+        val h = gray.height
+        val pixels = IntArray(w * h)
+        gray.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val lum = Color.red(pixels[i])
+            pixels[i] = when {
+                lum > 185 -> Color.WHITE
+                lum < 110 -> Color.rgb(18, 18, 22)
+                else -> Color.rgb(lum, lum, lum)
+            }
+        }
+        gray.setPixels(pixels, 0, w, 0, 0, w, h)
+        return gray
+    }
+
+    /** Composite a foreground segmented bitmap onto a solid background color. */
+    fun applySolidBackground(foreground: Bitmap, bgColor: Int): Bitmap {
+        val out = Bitmap.createBitmap(foreground.width, foreground.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(bgColor)
+        canvas.drawBitmap(foreground, 0f, 0f, null)
+        return out
+    }
+
+    /** Generate A4 ID Card Print PDF with 1 to 4 front+back pairs and dashed cutting lines. */
+    fun createIdCardA4Pdf(
+        context: Context,
+        front: Bitmap,
+        back: Bitmap?,
+        copies: Int,
+        prefix: String = "ID_Card_A4"
+    ): File {
+        // A4 at ~150 DPI for crisp print & lightweight PDF size
+        val pageW = 1240
+        val pageH = 1754
+        // 85.6mm x 54mm at 150 DPI => 505 x 319 px
+        val cardW = 505f
+        val cardH = 319f
+        val hGap = 64f
+        val vGap = 54f
+
+        val frontCropped = cropToAspectRatio(front, ID_CARD_RATIO)
+        val backCropped = back?.let { cropToAspectRatio(it, ID_CARD_RATIO) }
+
+        val pdf = PdfDocument()
+        val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+
+        val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(130, 140, 165)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(63, 81, 181)
+            textSize = 24f
+            isFakeBoldText = true
+        }
+        val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(110, 120, 140)
+            textSize = 18f
+        }
+
+        canvas.drawText("DocuSnap Studio • Standard ID Card A4 Sheet (85.6 × 54 mm)", 60f, 58f, titlePaint)
+        canvas.drawText("Print at 100% scale (Actual Size) • Cut along dashed lines", 60f, 88f, notePaint)
+
+        val totalW = if (backCropped != null) cardW * 2 + hGap else cardW
+        val startX = (pageW - totalW) / 2f
+        val startY = 140f
+
+        for (i in 0 until copies.coerceIn(1, 4)) {
+            val y = startY + i * (cardH + vGap)
+            val frontRect = RectF(startX, y, startX + cardW, y + cardH)
+            canvas.drawBitmap(frontCropped, null, frontRect, null)
+            canvas.drawRect(frontRect.left - 4f, frontRect.top - 4f, frontRect.right + 4f, frontRect.bottom + 4f, dashPaint)
+
+            if (backCropped != null) {
+                val bx = startX + cardW + hGap
+                val backRect = RectF(bx, y, bx + cardW, y + cardH)
+                canvas.drawBitmap(backCropped, null, backRect, null)
+                canvas.drawRect(backRect.left - 4f, backRect.top - 4f, backRect.right + 4f, backRect.bottom + 4f, dashPaint)
+            }
+        }
+
+        pdf.finishPage(page)
+        val outFile = FileUtils.newOutputFile(context, prefix, "pdf", "ID_Print")
+        FileOutputStream(outFile).use { pdf.writeTo(it) }
+        pdf.close()
+        return outFile
+    }
+
+    /** Generate Passport Photo Print Sheet (A4 or 4x6) with 6/8/12/24 copies. */
+    fun createPassportSheetPdf(
+        context: Context,
+        photo: Bitmap,
+        copies: Int,
+        sheetType: String, // "A4" or "4x6"
+        aspectRatio: Float // 3.5f/4.5f for Passport, 2.0f/2.5f for Stamp
+    ): File {
+        val cropped = cropToAspectRatio(photo, aspectRatio)
+        val (pageW, pageH) = if (sheetType == "4x6") 1200 to 1800 else 1240 to 1754
+        val cols = when {
+            copies <= 6 -> 3
+            copies <= 8 -> 4
+            copies <= 12 -> 4
+            else -> 6
+        }
+        val rows = ((copies + cols - 1) / cols).coerceAtLeast(1)
+        val margin = 48f
+        val gap = 24f
+
+        val availW = pageW - margin * 2 - gap * (cols - 1)
+        val availH = pageH - margin * 2 - 70f - gap * (rows - 1)
+        val maxCellW = availW / cols
+        val maxCellH = availH / rows
+
+        val photoW: Float
+        val photoH: Float
+        if (maxCellW / maxCellH > aspectRatio) {
+            photoH = maxCellH
+            photoW = photoH * aspectRatio
+        } else {
+            photoW = maxCellW
+            photoH = photoW / aspectRatio
+        }
+
+        val pdf = PdfDocument()
+        val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(160, 170, 190)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(63, 81, 181)
+            textSize = 22f
+            isFakeBoldText = true
+        }
+        canvas.drawText("DocuSnap Studio • $copies Passport Photos ($sheetType Sheet)", margin, 46f, headerPaint)
+
+        val gridW = cols * photoW + (cols - 1) * gap
+        val startX = (pageW - gridW) / 2f
+        val startY = 82f
+
+        var placed = 0
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if (placed >= copies) break
+                val left = startX + c * (photoW + gap)
+                val top = startY + r * (photoH + gap)
+                val dst = RectF(left, top, left + photoW, top + photoH)
+                canvas.drawBitmap(cropped, null, dst, null)
+                canvas.drawRect(dst, borderPaint)
+                placed++
+            }
+        }
+
+        pdf.finishPage(page)
+        val outFile = FileUtils.newOutputFile(context, "Passport_${sheetType}_${copies}", "pdf", "Passport")
+        FileOutputStream(outFile).use { pdf.writeTo(it) }
+        pdf.close()
+        return outFile
+    }
+
+    /** Vertically combine passport photo + signature for Sarkari/SSC/UPSC forms. */
+    fun combinePhotoAndSignature(photo: Bitmap, signature: Bitmap): Bitmap {
+        val targetW = 600
+        val photoH = (targetW / (3.5f / 4.5f)).roundToInt() // ~771 px
+        val sigH = 220
+        val out = Bitmap.createBitmap(targetW, photoH + sigH + 16, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+
+        val photoCropped = cropToAspectRatio(photo, 3.5f / 4.5f)
+        canvas.drawBitmap(photoCropped, null, Rect(0, 0, targetW, photoH), null)
+
+        val dividerPaint = Paint().apply {
+            color = Color.LTGRAY
+            strokeWidth = 3f
+        }
+        canvas.drawLine(0f, photoH + 6f, targetW.toFloat(), photoH + 6f, dividerPaint)
+
+        // Fit signature cleanly with padding
+        val pad = 16
+        val sigScale = min((targetW - pad * 2f) / signature.width, (sigH - pad * 2f) / signature.height)
+        val sw = signature.width * sigScale
+        val sh = signature.height * sigScale
+        val sx = (targetW - sw) / 2f
+        val sy = photoH + 14f + (sigH - sh) / 2f
+        canvas.drawBitmap(signature, null, RectF(sx, sy, sx + sw, sy + sh), null)
+        return out
+    }
+
+    /** Compress bitmap to target file size in KB using binary search on JPEG quality (+ gentle scaling if needed). */
+    fun compressToExactKb(context: Context, src: Bitmap, targetKb: Int, prefix: String = "Resized"): File {
+        val targetBytes = targetKb.coerceIn(10, 2048) * 1024
+        var working = src
+        var bestBytes: ByteArray? = null
+
+        repeat(4) {
+            var low = 8
+            var high = 98
+            var localBest: ByteArray? = null
+            while (low <= high) {
+                val mid = (low + high) / 2
+                val baos = ByteArrayOutputStream()
+                working.compress(Bitmap.CompressFormat.JPEG, mid, baos)
+                val bytes = baos.toByteArray()
+                if (bytes.size <= targetBytes) {
+                    localBest = bytes
+                    low = mid + 1
+                } else {
+                    high = mid - 1
+                }
+            }
+            if (localBest != null) {
+                bestBytes = localBest
+                if (abs(localBest.size - targetBytes) < targetBytes * 0.15) {
+                    return writeBytes(context, bestBytes!!, prefix, "jpg", "Images")
+                }
+                return writeBytes(context, bestBytes!!, prefix, "jpg", "Images")
+            }
+            // Downscale by 20% and retry if even quality 8 was larger than targetKb
+            val nw = (working.width * 0.8f).roundToInt().coerceAtLeast(160)
+            val nh = (working.height * 0.8f).roundToInt().coerceAtLeast(160)
+            working = Bitmap.createScaledBitmap(working, nw, nh, true)
+        }
+
+        val fallback = ByteArrayOutputStream().also {
+            working.compress(Bitmap.CompressFormat.JPEG, 10, it)
+        }.toByteArray()
+        return writeBytes(context, bestBytes ?: fallback, prefix, "jpg", "Images")
+    }
+
+    fun convertFormat(context: Context, src: Bitmap, format: String, quality: Int = 92): File {
+        val (compressFormat, ext) = when (format.lowercase()) {
+            "png" -> Bitmap.CompressFormat.PNG to "png"
+            "webp" -> {
+                val wf = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                wf to "webp"
+            }
+            else -> Bitmap.CompressFormat.JPEG to "jpg"
+        }
+        val outFile = FileUtils.newOutputFile(context, "Converted", ext, "Images")
+        FileOutputStream(outFile).use { src.compress(compressFormat, quality, it) }
+        return outFile
+    }
+
+    /** Re-encodes pixel data into a fresh file, completely stripping GPS, camera, and EXIF metadata. */
+    fun stripExifAndSave(context: Context, src: Bitmap, prefix: String = "PrivacyClean"): File {
+        val outFile = FileUtils.newOutputFile(context, prefix, "jpg", "Images")
+        FileOutputStream(outFile).use { src.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        return outFile
+    }
+
+    fun readExifSummary(context: Context, uri: Uri): List<Pair<String, String>> {
+        val tags = listOf(
+            ExifInterface.TAG_MAKE to "Camera Make",
+            ExifInterface.TAG_MODEL to "Device Model",
+            ExifInterface.TAG_DATETIME to "Date Taken",
+            ExifInterface.TAG_GPS_LATITUDE to "GPS Latitude",
+            ExifInterface.TAG_GPS_LONGITUDE to "GPS Longitude",
+            ExifInterface.TAG_SOFTWARE to "Software",
+            ExifInterface.TAG_IMAGE_WIDTH to "Width",
+            ExifInterface.TAG_IMAGE_LENGTH to "Height"
+        )
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                tags.mapNotNull { (tag, label) ->
+                    exif.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let { label to it }
+                }
+            } ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeBytes(context: Context, bytes: ByteArray, prefix: String, ext: String, folder: String): File {
+        val out = FileUtils.newOutputFile(context, prefix, ext, folder)
+        FileOutputStream(out).use { it.write(bytes) }
+        return out
+    }
+}
