@@ -16,10 +16,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Draw
@@ -40,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,18 +54,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.docusnap.studio.ui.components.ErrorBanner
 import com.docusnap.studio.ui.components.GlassCard
+import com.docusnap.studio.ui.components.MultiSaveResultCard
+import com.docusnap.studio.ui.components.PdfMetaPreviewCard
 import com.docusnap.studio.ui.components.PickerActionButton
 import com.docusnap.studio.ui.components.ResultFileCard
 import com.docusnap.studio.ui.components.ToolScaffold
@@ -71,13 +80,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// Tool 13: PDF to HD Images
+// Tool 13: PDF to HD Images (with Preview & Save All to Gallery)
 @Composable
 fun PdfToImagesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var sizeBytes by remember { mutableLongStateOf(0L) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var format by remember { mutableStateOf("PNG") }
     var processing by remember { mutableStateOf(false) }
     var outputs by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -89,6 +101,15 @@ fun PdfToImagesScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             outputs = emptyList()
             error = null
+            scope.launch(Dispatchers.IO) {
+                val sz = FileUtils.getUriSizeBytes(context, picked)
+                val res = PdfProcessor.renderPagePreview(context, picked, 0, 0.8f)
+                withContext(Dispatchers.Main) {
+                    sizeBytes = sz
+                    previewBitmap = res?.first
+                    pageCount = res?.second ?: 0
+                }
+            }
         }
     }
 
@@ -100,6 +121,7 @@ fun PdfToImagesScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
+            PdfMetaPreviewCard(fileName, previewBitmap, pageCount, sizeBytes)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("PNG", "JPG").forEach { fmt ->
@@ -128,17 +150,20 @@ fun PdfToImagesScreen(onBack: () -> Unit) {
             ) { Text("Export Pages as $format") }
         }
         error?.let { ErrorBanner(it) }
-        outputs.firstOrNull()?.let { ResultFileCard(it, label = "Exported ${outputs.size} HD image(s)") }
+        MultiSaveResultCard(files = outputs, label = "HD Images Exported")
     }
 }
 
-// Tool 14: Rotate & Reorder PDF Pages
+// Tool 14: Rotate & Reorder PDF Pages (with PDF Preview)
 @Composable
 fun PdfRotateReorderScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var sizeBytes by remember { mutableLongStateOf(0L) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var rotation by remember { mutableIntStateOf(90) }
     var orderSpec by remember { mutableStateOf("") }
     var processing by remember { mutableStateOf(false) }
@@ -151,6 +176,15 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            scope.launch(Dispatchers.IO) {
+                val sz = FileUtils.getUriSizeBytes(context, picked)
+                val res = PdfProcessor.renderPagePreview(context, picked, 0, 0.8f)
+                withContext(Dispatchers.Main) {
+                    sizeBytes = sz
+                    previewBitmap = res?.first
+                    pageCount = res?.second ?: 0
+                }
+            }
         }
     }
 
@@ -162,6 +196,7 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
+            PdfMetaPreviewCard(fileName, previewBitmap, pageCount, sizeBytes)
             Spacer(Modifier.height(10.dp))
             Text("Rotate Angle", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,7 +208,7 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
             OutlinedTextField(
                 value = orderSpec,
                 onValueChange = { orderSpec = it },
-                label = { Text("New Page Order (blank = keep order)") },
+                label = { Text(if (pageCount > 0) "New Order (1–$pageCount, e.g. 3,1,2)" else "New Page Order (blank = keep)") },
                 placeholder = { Text("e.g. 3,1,2") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -204,13 +239,16 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 15: Add Page Numbers / Watermark
+// Tool 15: Add Page Numbers / Watermark (with PDF Preview)
 @Composable
 fun PdfWatermarkScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var sizeBytes by remember { mutableLongStateOf(0L) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var watermark by remember { mutableStateOf("CONFIDENTIAL") }
     var addPageNums by remember { mutableStateOf(true) }
     var processing by remember { mutableStateOf(false) }
@@ -223,10 +261,19 @@ fun PdfWatermarkScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            scope.launch(Dispatchers.IO) {
+                val sz = FileUtils.getUriSizeBytes(context, picked)
+                val res = PdfProcessor.renderPagePreview(context, picked, 0, 0.8f)
+                withContext(Dispatchers.Main) {
+                    sizeBytes = sz
+                    previewBitmap = res?.first
+                    pageCount = res?.second ?: 0
+                }
+            }
         }
     }
 
-    ToolScaffold("Watermark & Pages", "Stamp diagonal text watermark & page numbers", onBack, processing, "Stamping PDF...") {
+    ToolScaffold("Watermark & Pages", "Stamp diagonal watermark & page numbers", onBack, processing, "Stamping PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Pick PDF" else fileName,
@@ -234,6 +281,7 @@ fun PdfWatermarkScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
+            PdfMetaPreviewCard(fileName, previewBitmap, pageCount, sizeBytes)
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = watermark,
@@ -277,21 +325,41 @@ fun PdfWatermarkScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 16: Live E-Signature Pad & Stamp on PDF
+// Tool 16: Live E-Signature Pad & Direct Drag-on-PDF Placement (Zero Blind Sliders!)
 @Composable
 fun PdfSignScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
-    var pageNumberText by remember { mutableStateOf("1") }
-    var xPercent by remember { mutableFloatStateOf(0.85f) }
-    var yPercent by remember { mutableFloatStateOf(0.88f) }
+    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pageIndex by remember { mutableIntStateOf(0) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var xPercent by remember { mutableFloatStateOf(0.70f) }
+    var yPercent by remember { mutableFloatStateOf(0.84f) }
+    var sigWidthPercent by remember { mutableFloatStateOf(0.28f) }
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun loadPage(target: Uri, idx: Int) {
+        processing = true
+        scope.launch(Dispatchers.IO) {
+            val res = PdfProcessor.renderPagePreview(context, target, idx, scale = 1.5f)
+            withContext(Dispatchers.Main) {
+                processing = false
+                if (res != null) {
+                    pageBitmap = res.first
+                    pageCount = res.second
+                    pageIndex = idx.coerceIn(0, (res.second - 1).coerceAtLeast(0))
+                } else {
+                    error = "Could not load PDF (unlock it first if password protected)."
+                }
+            }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
         if (picked != null) {
@@ -299,6 +367,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            loadPage(picked, 0)
         }
     }
 
@@ -329,7 +398,11 @@ fun PdfSignScreen(onBack: () -> Unit) {
         return bmp
     }
 
-    ToolScaffold("E-Signature on PDF", "Draw signature & stamp onto any PDF page", onBack, processing, "Stamping signature...") {
+    val liveSigBitmap = remember(strokes.size, strokes.toList()) {
+        if (strokes.isEmpty()) null else renderSignatureBitmap(strokes.toList())
+    }
+
+    ToolScaffold("E-Signature on PDF", "Draw & drag signature directly on PDF page", onBack, processing, "Stamping signature...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Pick PDF to Sign" else fileName,
@@ -338,12 +411,12 @@ fun PdfSignScreen(onBack: () -> Unit) {
                 isPrimary = true
             )
             Spacer(Modifier.height(10.dp))
-            Text("Draw Your Signature Below", style = MaterialTheme.typography.titleSmall)
+            Text("1. Draw Signature Below", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp)
+                    .height(140.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White)
                     .border(1.dp, Color.LightGray, RoundedCornerShape(12.dp))
@@ -363,7 +436,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
                         )
                     }
             ) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
                     (strokes + listOf(currentStroke)).forEach { pts ->
                         if (pts.size > 1) {
                             val path = Path().apply {
@@ -380,54 +453,111 @@ fun PdfSignScreen(onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { strokes.clear(); currentStroke = emptyList() },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Clear Pad") }
-                OutlinedTextField(
-                    value = pageNumberText,
-                    onValueChange = { pageNumberText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Page #") },
-                    singleLine = true,
-                    modifier = Modifier.weight(0.8f)
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Horizontal Position: ${(xPercent * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-            Slider(value = xPercent, onValueChange = { xPercent = it }, valueRange = 0f..1f)
-            Text("Vertical Position: ${(yPercent * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-            Slider(value = yPercent, onValueChange = { yPercent = it }, valueRange = 0f..1f)
-            Button(
-                onClick = {
-                    val target = uri ?: run { error = "Pick a PDF first."; return@Button }
-                    if (strokes.isEmpty()) { error = "Draw your signature first."; return@Button }
-                    processing = true
-                    error = null
-                    val pageIdx = ((pageNumberText.toIntOrNull() ?: 1) - 1).coerceAtLeast(0)
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            val sigBmp = renderSignatureBitmap(strokes.toList())
-                            val out = PdfProcessor.stampSignatureOnPdf(context, target, sigBmp, pageIdx, xPercent, yPercent)
-                            withContext(Dispatchers.Main) { resultFile = out }
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) { error = e.message ?: "Failed to stamp signature" }
-                        } finally {
-                            withContext(Dispatchers.Main) { processing = false }
+            OutlinedButton(
+                onClick = { strokes.clear(); currentStroke = emptyList() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("Clear Signature Pad") }
+        }
+
+        pageBitmap?.let { bmp ->
+            val aspect = (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.55f, 1.8f)
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("2. Drag Signature Directly on Page ${pageIndex + 1} / $pageCount", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141824)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .aspectRatio(aspect)
+                            .fillMaxSize()
+                            .pointerInput(liveSigBitmap) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    xPercent = (xPercent + drag.x / size.width).coerceIn(0f, 1f)
+                                    yPercent = (yPercent + drag.y / size.height).coerceIn(0f, 1f)
+                                }
+                            }
+                    ) {
+                        val bw = constraints.maxWidth.toFloat()
+                        val bh = constraints.maxHeight.toFloat()
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "PDF page preview",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds
+                        )
+                        liveSigBitmap?.let { sig ->
+                            val sigAspect = sig.width.toFloat() / sig.height.toFloat()
+                            val drawW = bw * sigWidthPercent
+                            val drawH = drawW / sigAspect
+                            Image(
+                                bitmap = sig.asImageBitmap(),
+                                contentDescription = "Signature preview",
+                                modifier = Modifier
+                                    .fillMaxWidth(sigWidthPercent)
+                                    .aspectRatio(sigAspect)
+                                    .align(Alignment.TopStart)
+                                    .graphicsLayer {
+                                        translationX = (bw - drawW) * xPercent
+                                        translationY = (bh - drawH) * yPercent
+                                    }
+                                    .border(1.dp, Color(0xFF3F51B5), RoundedCornerShape(4.dp)),
+                                contentScale = ContentScale.Fit
+                            )
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) { Text("Stamp Signature & Save PDF") }
+                }
+                if (pageCount > 1) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { uri?.let { loadPage(it, pageIndex - 1) } }, enabled = pageIndex > 0, shape = RoundedCornerShape(10.dp)) { Text("Prev") }
+                        Text("Page ${pageIndex + 1} / $pageCount", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { uri?.let { loadPage(it, pageIndex + 1) } }, enabled = pageIndex < pageCount - 1, shape = RoundedCornerShape(10.dp)) { Text("Next") }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Signature Size: ${(sigWidthPercent * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                Slider(value = sigWidthPercent, onValueChange = { sigWidthPercent = it }, valueRange = 0.14f..0.55f)
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        val target = uri ?: run { error = "Pick a PDF first."; return@Button }
+                        val sigBmp = liveSigBitmap ?: run { error = "Draw your signature first."; return@Button }
+                        processing = true
+                        error = null
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val out = PdfProcessor.stampSignatureOnPdf(context, target, sigBmp, pageIndex, xPercent, yPercent, sigWidthPercent)
+                                withContext(Dispatchers.Main) { resultFile = out }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) { error = e.message ?: "Failed to stamp signature" }
+                            } finally {
+                                withContext(Dispatchers.Main) { processing = false }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Stamp Signature & Save PDF") }
+            }
         }
         error?.let { ErrorBanner(it) }
         resultFile?.let { ResultFileCard(it, label = "Signed PDF Saved") }
     }
 }
 
-// Tool 17: Redact / Mask Sensitive Info (e.g., Masked Aadhaar)
+// Tool 17: Redact / Mask PDF (Exact Aspect Ratio + Multi-Page Prev/Next + Direct Draggable Box)
 @Composable
 fun PdfRedactScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -438,55 +568,104 @@ fun PdfRedactScreen(onBack: () -> Unit) {
     var pageCount by remember { mutableIntStateOf(0) }
     var left by remember { mutableFloatStateOf(0.28f) }
     var top by remember { mutableFloatStateOf(0.45f) }
-    var width by remember { mutableFloatStateOf(0.32f) }
+    var width by remember { mutableFloatStateOf(0.34f) }
     var height by remember { mutableFloatStateOf(0.06f) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
-        if (picked != null) {
-            uri = picked
-            pageIndex = 0
-            resultFile = null
-            processing = true
-            scope.launch(Dispatchers.IO) {
-                val res = PdfProcessor.renderPagePreview(context, picked, 0, 1.5f)
-                withContext(Dispatchers.Main) {
-                    processing = false
-                    if (res != null) { preview = res.first; pageCount = res.second }
-                    else error = "Could not load PDF (unlock it first if password protected)."
+    fun loadPage(target: Uri, idx: Int) {
+        processing = true
+        scope.launch(Dispatchers.IO) {
+            val res = PdfProcessor.renderPagePreview(context, target, idx, 1.5f)
+            withContext(Dispatchers.Main) {
+                processing = false
+                if (res != null) {
+                    preview = res.first
+                    pageCount = res.second
+                    pageIndex = idx.coerceIn(0, (res.second - 1).coerceAtLeast(0))
+                } else {
+                    error = "Could not load PDF (unlock it first if password protected)."
                 }
             }
         }
     }
 
-    ToolScaffold("Redact / Mask PDF", "Permanently black out sensitive Aadhaar digits", onBack, processing, "Masking PDF...") {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null) {
+            uri = picked
+            resultFile = null
+            error = null
+            loadPage(picked, 0)
+        }
+    }
+
+    ToolScaffold("Redact / Mask PDF", "Permanently black out sensitive info on any page", onBack, processing, "Masking PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton("Pick PDF to Mask", Icons.Outlined.Security, { picker.launch(arrayOf("application/pdf")) }, isPrimary = true)
             preview?.let { bmp ->
+                val aspect = (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.55f, 1.8f)
                 Spacer(Modifier.height(10.dp))
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "PDF preview",
-                        modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.FillBounds
-                    )
-                    Canvas(modifier = Modifier.fillMaxWidth().height(260.dp)) {
-                        drawRect(
-                            color = Color.Black,
-                            topLeft = Offset(size.width * left, size.height * top),
-                            size = androidx.compose.ui.geometry.Size(size.width * width, size.height * height)
+                Text("Drag inside preview to move the black mask box", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141824)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(modifier = Modifier.aspectRatio(aspect).fillMaxSize()) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "PDF preview",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds
                         )
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(width, height) {
+                                    detectDragGestures { change, drag ->
+                                        change.consume()
+                                        left = (left + drag.x / size.width).coerceIn(0f, 1f - width)
+                                        top = (top + drag.y / size.height).coerceIn(0f, 1f - height)
+                                    }
+                                }
+                        ) {
+                            drawRect(
+                                color = Color.Black,
+                                topLeft = Offset(size.width * left, size.height * top),
+                                size = Size(size.width * width, size.height * height)
+                            )
+                            drawRect(
+                                color = Color(0xFFFF5252),
+                                topLeft = Offset(size.width * left, size.height * top),
+                                size = Size(size.width * width, size.height * height),
+                                style = Stroke(width = 2.5f)
+                            )
+                        }
                     }
                 }
-                Text("Mask X: ${(left * 100).toInt()}% • Width: ${(width * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                Slider(value = left, onValueChange = { left = it }, valueRange = 0f..0.9f)
-                Slider(value = width, onValueChange = { width = it }, valueRange = 0.05f..0.9f)
-                Text("Mask Y: ${(top * 100).toInt()}% • Height: ${(height * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                Slider(value = top, onValueChange = { top = it }, valueRange = 0f..0.95f)
-                Slider(value = height, onValueChange = { height = it }, valueRange = 0.02f..0.3f)
+                if (pageCount > 1) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { uri?.let { loadPage(it, pageIndex - 1) } }, enabled = pageIndex > 0, shape = RoundedCornerShape(10.dp)) { Text("Prev") }
+                        Text("Page ${pageIndex + 1} / $pageCount", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { uri?.let { loadPage(it, pageIndex + 1) } }, enabled = pageIndex < pageCount - 1, shape = RoundedCornerShape(10.dp)) { Text("Next") }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Mask Width: ${(width * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                Slider(value = width, onValueChange = { width = it; left = left.coerceAtMost(1f - it) }, valueRange = 0.05f..0.9f)
+                Text("Mask Height: ${(height * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                Slider(value = height, onValueChange = { height = it; top = top.coerceAtMost(1f - it) }, valueRange = 0.02f..0.35f)
+                Spacer(Modifier.height(6.dp))
                 Button(
                     onClick = {
                         val target = uri ?: return@Button
@@ -499,7 +678,7 @@ fun PdfRedactScreen(onBack: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
-                ) { Text("Flatten & Permanently Mask PDF") }
+                ) { Text("Flatten & Permanently Mask Page ${pageIndex + 1}") }
             }
         }
         error?.let { ErrorBanner(it) }
@@ -546,7 +725,7 @@ fun PdfReaderScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("Fast PDF Reader", if (totalPages > 0) "Page ${pageIndex + 1} of $totalPages" else "View any PDF offline", onBack, processing, "Rendering page...") {
+    ToolScaffold("Fast PDF Reader", if (totalPages > 0) "Page ${pageIndex + 1} of $totalPages" else "Open, inspect & flip PDF pages", onBack, processing, "Rendering page...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Open PDF File" else fileName,

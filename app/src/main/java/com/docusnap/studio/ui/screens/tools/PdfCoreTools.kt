@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CallMerge
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Close
@@ -55,10 +58,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.docusnap.studio.ui.components.ErrorBanner
 import com.docusnap.studio.ui.components.GlassCard
+import com.docusnap.studio.ui.components.PdfMetaPreviewCard
 import com.docusnap.studio.ui.components.PickerActionButton
 import com.docusnap.studio.ui.components.ResultFileCard
 import com.docusnap.studio.ui.components.ToolScaffold
@@ -76,6 +81,7 @@ fun PdfUnlockScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var sizeBytes by remember { mutableLongStateOf(0L) }
     var password by remember { mutableStateOf("") }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -87,6 +93,10 @@ fun PdfUnlockScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            scope.launch(Dispatchers.IO) {
+                val sz = FileUtils.getUriSizeBytes(context, picked)
+                withContext(Dispatchers.Main) { sizeBytes = sz }
+            }
         }
     }
 
@@ -98,6 +108,7 @@ fun PdfUnlockScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
+            PdfMetaPreviewCard(fileName = fileName, previewBitmap = null, pageCount = 0, sizeBytes = sizeBytes)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = password,
@@ -140,6 +151,9 @@ fun PdfLockScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var sizeBytes by remember { mutableLongStateOf(0L) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var password by remember { mutableStateOf("") }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -151,6 +165,15 @@ fun PdfLockScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            scope.launch(Dispatchers.IO) {
+                val sz = FileUtils.getUriSizeBytes(context, picked)
+                val res = PdfProcessor.renderPagePreview(context, picked, 0, 0.8f)
+                withContext(Dispatchers.Main) {
+                    sizeBytes = sz
+                    previewBitmap = res?.first
+                    pageCount = res?.second ?: 0
+                }
+            }
         }
     }
 
@@ -162,6 +185,7 @@ fun PdfLockScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
+            PdfMetaPreviewCard(fileName, previewBitmap, pageCount, sizeBytes)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = password,
@@ -198,7 +222,7 @@ fun PdfLockScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 9: Merge PDFs
+// Tool 9: Merge PDFs (with Move Up / Move Down reorder & Remove buttons)
 @Composable
 fun PdfMergeScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -209,13 +233,13 @@ fun PdfMergeScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
-        if (picked.isNotEmpty()) { uris = picked; resultFile = null; error = null }
+        if (picked.isNotEmpty()) { uris = uris + picked; resultFile = null; error = null }
     }
 
-    ToolScaffold("Merge PDFs", "Combine multiple PDF files in order", onBack, processing, "Merging PDFs...") {
+    ToolScaffold("Merge PDFs", "Combine multiple PDFs in custom order", onBack, processing, "Merging PDFs...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
-                label = if (uris.isEmpty()) "Select 2+ PDF Files" else "${uris.size} PDFs Selected",
+                label = if (uris.isEmpty()) "Select 2+ PDF Files" else "Add More PDFs (${uris.size} Selected)",
                 icon = Icons.Outlined.CallMerge,
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
@@ -223,11 +247,42 @@ fun PdfMergeScreen(onBack: () -> Unit) {
             if (uris.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 uris.forEachIndexed { idx, u ->
-                    Text(
-                        "${idx + 1}. ${FileUtils.getDisplayName(context, u)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${idx + 1}. ${FileUtils.getDisplayName(context, u)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                if (idx > 0) {
+                                    uris = uris.toMutableList().apply {
+                                        val tmp = this[idx - 1]; this[idx - 1] = this[idx]; this[idx] = tmp
+                                    }
+                                }
+                            },
+                            enabled = idx > 0
+                        ) { Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(18.dp)) }
+                        IconButton(
+                            onClick = {
+                                if (idx < uris.lastIndex) {
+                                    uris = uris.toMutableList().apply {
+                                        val tmp = this[idx + 1]; this[idx + 1] = this[idx]; this[idx] = tmp
+                                    }
+                                }
+                            },
+                            enabled = idx < uris.lastIndex
+                        ) { Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { uris = uris.toMutableList().apply { removeAt(idx) } }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -256,13 +311,16 @@ fun PdfMergeScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 10: Split / Extract Pages
+// Tool 10: Split / Extract Pages (with PDF preview & page count)
 @Composable
 fun PdfSplitScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var sizeBytes by remember { mutableLongStateOf(0L) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pageSpec by remember { mutableStateOf("1") }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -274,6 +332,15 @@ fun PdfSplitScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            scope.launch(Dispatchers.IO) {
+                val sz = FileUtils.getUriSizeBytes(context, picked)
+                val res = PdfProcessor.renderPagePreview(context, picked, 0, 0.8f)
+                withContext(Dispatchers.Main) {
+                    sizeBytes = sz
+                    previewBitmap = res?.first
+                    pageCount = res?.second ?: 0
+                }
+            }
         }
     }
 
@@ -285,11 +352,12 @@ fun PdfSplitScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
+            PdfMetaPreviewCard(fileName, previewBitmap, pageCount, sizeBytes)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = pageSpec,
                 onValueChange = { pageSpec = it },
-                label = { Text("Pages to extract (e.g. 1, 3-5)") },
+                label = { Text(if (pageCount > 0) "Pages to extract (1–$pageCount, e.g. 1,3-5)" else "Pages to extract (e.g. 1, 3-5)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -329,7 +397,7 @@ fun PdfCompressScreen(onBack: () -> Unit) {
     var originalSizeBytes by remember { mutableLongStateOf(0L) }
     var pageCount by remember { mutableIntStateOf(0) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var mode by remember { mutableStateOf("Target KB") } // "Preset" or "Target KB"
+    var mode by remember { mutableStateOf("Target KB") }
     var level by remember { mutableStateOf("Balanced") }
     var targetKbSlider by remember { mutableFloatStateOf(200f) }
     var targetKbText by remember { mutableStateOf("200") }
@@ -368,42 +436,7 @@ fun PdfCompressScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
-            previewBitmap?.let { bmp ->
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "PDF preview",
-                        modifier = Modifier.size(width = 76.dp, height = 100.dp).clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    androidx.compose.foundation.layout.Column {
-                        Text(
-                            text = fileName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 2
-                        )
-                        if (originalSizeBytes > 0) {
-                            Text(
-                                text = "Original: ${FileUtils.formatSize(originalSizeBytes)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (pageCount > 0) {
-                            Text(
-                                text = "$pageCount page(s)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
+            PdfMetaPreviewCard(fileName, previewBitmap, pageCount, originalSizeBytes)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Target KB", "Preset").forEach { m ->
@@ -487,13 +520,13 @@ fun ImageToPdfScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { picked ->
-        if (picked.isNotEmpty()) { uris = picked; resultFile = null; error = null }
+        if (picked.isNotEmpty()) { uris = uris + picked; resultFile = null; error = null }
     }
 
     ToolScaffold("Image to PDF", "Convert one or more photos into A4 PDF", onBack, processing, "Building A4 PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
-                label = if (uris.isEmpty()) "Select Images" else "${uris.size} Image(s) Selected",
+                label = if (uris.isEmpty()) "Select Images" else "Add More Images (${uris.size} Selected)",
                 icon = Icons.Outlined.PictureAsPdf,
                 onClick = { picker.launch("image/*") },
                 isPrimary = true
@@ -519,12 +552,7 @@ fun ImageToPdfScreen(onBack: () -> Unit) {
                                     .clickable { uris = uris.toMutableList().also { list -> list.removeAt(idx) } },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Outlined.Close,
-                                    contentDescription = "Remove",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                                Icon(Icons.Outlined.Close, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(13.dp))
                             }
                         }
                     }

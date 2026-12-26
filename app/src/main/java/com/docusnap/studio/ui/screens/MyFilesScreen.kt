@@ -37,6 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.RoundedCornerShape
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -148,12 +152,23 @@ fun MyFilesScreen() {
                     onClick = { FileRepository.openFile(context, item.file) }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (item.isPdf) Icons.Outlined.PictureAsPdf else Icons.Outlined.Image,
-                            contentDescription = null,
-                            tint = if (item.isPdf) AccentPdfSuite else AccentPhotoForm,
-                            modifier = Modifier.size(34.dp)
-                        )
+                        if (item.isPdf) {
+                            Icon(
+                                imageVector = Icons.Outlined.PictureAsPdf,
+                                contentDescription = null,
+                                tint = AccentPdfSuite,
+                                modifier = Modifier.size(44.dp)
+                            )
+                        } else {
+                            AsyncImage(
+                                model = item.file,
+                                contentDescription = item.name,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

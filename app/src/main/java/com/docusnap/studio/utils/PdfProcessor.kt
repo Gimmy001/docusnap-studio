@@ -515,19 +515,19 @@ object PdfProcessor {
         val tax = subtotal * (gstPercent / 100.0)
         val total = subtotal + tax
         y += 24f
-        canvas.drawText("Subtotal:", 840f, y, body)
-        canvas.drawText(String.format("₹%.2f", subtotal), 1030f, y, body)
+        canvas.drawText("Subtotal:", 830f, y, body)
+        canvas.drawText(String.format("Rs. %.2f", subtotal), 1005f, y, body)
         y += 42f
         if (gstPercent > 0) {
-            canvas.drawText("GST (${gstPercent}%):", 840f, y, body)
-            canvas.drawText(String.format("₹%.2f", tax), 1030f, y, body)
+            canvas.drawText("GST (${gstPercent}%):", 830f, y, body)
+            canvas.drawText(String.format("Rs. %.2f", tax), 1005f, y, body)
             y += 46f
         }
-        canvas.drawLine(820f, y - 22f, pageW - 64f, y - 22f, linePaint)
+        canvas.drawLine(810f, y - 22f, pageW - 64f, y - 22f, linePaint)
         bold.textSize = 30f
         bold.color = Color.rgb(63, 81, 181)
-        canvas.drawText("TOTAL:", 840f, y + 18f, bold)
-        canvas.drawText(String.format("₹%.2f", total), 1020f, y + 18f, bold)
+        canvas.drawText("TOTAL:", 830f, y + 18f, bold)
+        canvas.drawText(String.format("Rs. %.2f", total), 1000f, y + 18f, bold)
 
         if (notes.isNotBlank()) {
             canvas.drawText("Notes:", 64f, y + 120f, muted)

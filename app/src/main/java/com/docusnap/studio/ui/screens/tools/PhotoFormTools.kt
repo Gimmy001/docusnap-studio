@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -374,6 +375,7 @@ fun SarkariCombinerScreen(onBack: () -> Unit) {
     var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var rawSignBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var removePaperBg by remember { mutableStateOf(true) }
+    var pickedPaperColor by remember { mutableIntStateOf(AndroidColor.WHITE) }
     var paperTolerance by remember { mutableFloatStateOf(65f) }
     var layoutMode by remember { mutableStateOf("Overlay") } // "Overlay" or "Below"
     var sigX by remember { mutableFloatStateOf(0.55f) }
@@ -385,9 +387,9 @@ fun SarkariCombinerScreen(onBack: () -> Unit) {
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val cleanSignBitmap = remember(rawSignBitmap, removePaperBg, paperTolerance) {
+    val cleanSignBitmap = remember(rawSignBitmap, removePaperBg, pickedPaperColor, paperTolerance) {
         val raw = rawSignBitmap ?: return@remember null
-        if (removePaperBg) ImageProcessor.makePaperTransparent(raw, AndroidColor.WHITE, paperTolerance.toInt())
+        if (removePaperBg) ImageProcessor.makePaperTransparent(raw, pickedPaperColor, paperTolerance.toInt())
         else raw
     }
 

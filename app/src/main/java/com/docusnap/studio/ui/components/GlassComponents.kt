@@ -25,7 +25,11 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Share
+import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -469,5 +473,135 @@ fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(12.dp)
         )
+    }
+}
+
+@Composable
+fun PdfMetaPreviewCard(
+    fileName: String,
+    previewBitmap: Bitmap?,
+    pageCount: Int,
+    sizeBytes: Long,
+    modifier: Modifier = Modifier
+) {
+    if (fileName.isBlank()) return
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (previewBitmap != null) {
+            Image(
+                bitmap = previewBitmap.asImageBitmap(),
+                contentDescription = "PDF preview",
+                modifier = Modifier
+                    .size(width = 62.dp, height = 82.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)), RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = fileName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (sizeBytes > 0) {
+                Text(
+                    text = "Size: ${FileUtils.formatSize(sizeBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (pageCount > 0) {
+                Text(
+                    text = "$pageCount page(s)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MultiSaveResultCard(
+    files: List<File>,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    if (files.isEmpty()) return
+    val context = LocalContext.current
+    val glass = LocalGlassColors.current
+    val totalBytes = files.sumOf { it.length() }
+
+    GlassCard(modifier = modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.CheckCircle,
+                contentDescription = null,
+                tint = glass.privacyAccent,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = glass.privacyAccent
+                )
+                Text(
+                    text = "${files.size} file(s) • Total ${FileUtils.formatSize(totalBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                var saved = 0
+                files.forEach { f ->
+                    if (FileRepository.saveToGalleryOrDownloads(context, f).isSuccess) saved++
+                }
+                Toast.makeText(
+                    context,
+                    "Saved $saved of ${files.size} images to Gallery",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = glass.privacyAccent)
+        ) {
+            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+            Spacer(Modifier.width(6.dp))
+            Text("Save All (${files.size}) to Gallery", color = Color.White, maxLines = 1)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { FileRepository.openFile(context, files.first()) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Open First", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { FileRepository.shareFile(context, files.first()) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Share", maxLines = 1)
+            }
+        }
     }
 }
