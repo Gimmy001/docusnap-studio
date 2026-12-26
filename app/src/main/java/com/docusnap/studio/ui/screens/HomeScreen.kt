@@ -168,22 +168,24 @@ fun HomeScreen(
                 }
             }
         } else {
-            // Dynamic Frequently Used & Recent Tools horizontal row
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Frequently Used & Recent",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(frequentTools, key = { it.id }) { tool ->
-                            QuickToolChipCard(
-                                tool = tool,
-                                onClick = { onToolClick(tool) }
-                            )
+            // Dynamic Frequently Used & Recent Tools row (only shows tools actually used by user)
+            if (frequentTools.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Frequently Used & Recent",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(frequentTools, key = { it.id }) { tool ->
+                                QuickToolChipCard(
+                                    tool = tool,
+                                    onClick = { onToolClick(tool) }
+                                )
+                            }
                         }
                     }
                 }

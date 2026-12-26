@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -508,19 +509,21 @@ fun ImageToPdfScreen(onBack: () -> Unit) {
                                 modifier = Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)),
                                 contentScale = ContentScale.Crop
                             )
-                            IconButton(
-                                onClick = { uris = uris.toMutableList().also { list -> list.removeAt(idx) } },
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(4.dp)
-                                    .size(24.dp)
-                                    .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .clickable { uris = uris.toMutableList().also { list -> list.removeAt(idx) } },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Outlined.Close,
                                     contentDescription = "Remove",
                                     tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }

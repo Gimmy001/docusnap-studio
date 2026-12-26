@@ -45,7 +45,6 @@ class PreferencesManager(private val context: Context) {
         val combined = LinkedHashSet<String>()
         combined.addAll(sortedByUsage)
         combined.addAll(recents)
-        combined.addAll(ToolRegistry.defaultFrequentIds)
         combined.filter { ToolRegistry.findById(it) != null }.take(6)
     }
 

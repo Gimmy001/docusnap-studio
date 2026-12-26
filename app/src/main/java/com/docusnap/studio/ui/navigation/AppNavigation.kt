@@ -87,7 +87,7 @@ fun AppNavigation(
     val context = LocalContext.current
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
-    val topToolIds by prefs.topToolIds.collectAsState(initial = ToolRegistry.defaultFrequentIds)
+    val topToolIds by prefs.topToolIds.collectAsState(initial = emptyList())
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = bottomTabs.any { it.route == currentRoute }

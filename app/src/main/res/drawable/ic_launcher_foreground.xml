@@ -4,13 +4,34 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Subtle back stacked card for depth -->
+    <path
+        android:fillColor="#55FFFFFF"
+        android:pathData="M30,30 C30,26.7 32.7,24 36,24 L64,24 C67.3,24 70,26.7 70,30 L70,74 C70,77.3 67.3,80 64,80 L36,80 C32.7,80 30,77.3 30,74 Z" />
+    <!-- Front crisp white document card -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,26 L62,26 L74,38 L74,80 C74,82.2 72.2,84 70,84 L34,84 C31.8,84 30,82.2 30,80 L30,30 C30,27.8 31.8,26 34,26 Z" />
+        android:pathData="M36,28 L64,28 L76,40 L76,78 C76,81.3 73.3,84 70,84 L36,84 C32.7,84 30,81.3 30,78 L30,34 C30,30.7 32.7,28 36,28 Z" />
+    <!-- Folded corner accent -->
     <path
-        android:fillColor="#C5CEFF"
-        android:pathData="M62,26 L74,38 L64,38 C62.9,38 62,37.1 62,36 Z" />
+        android:fillColor="#C7D2FE"
+        android:pathData="M64,28 L76,40 L67,40 C65.3,40 64,38.7 64,37 Z" />
+    <!-- Scan focus / camera shutter badge -->
     <path
-        android:fillColor="#3F51B5"
-        android:pathData="M38,48 L66,48 L66,52 L38,52 Z M38,57 L66,57 L66,61 L38,61 Z M38,66 L56,66 L56,70 L38,70 Z" />
+        android:fillColor="#4F46E5"
+        android:pathData="M43,53 A10,10 0 1,0 63,53 A10,10 0 1,0 43,53 Z" />
+    <path
+        android:fillColor="#E0E7FF"
+        android:pathData="M48,53 A5,5 0 1,0 58,53 A5,5 0 1,0 48,53 Z" />
+    <!-- Document lines below badge -->
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M38,68 L68,68 C69.1,68 70,68.9 70,70 C70,71.1 69.1,72 68,72 L38,72 C36.9,72 36,71.1 36,70 C36,68.9 36.9,68 38,68 Z" />
+    <path
+        android:fillColor="#A5B4FC"
+        android:pathData="M38,75 L58,75 C59.1,75 60,75.9 60,77 C60,78.1 59.1,79 58,79 L38,79 C36.9,79 36,78.1 36,77 C36,75.9 36.9,75 38,75 Z" />
+    <!-- Top sparkle accent -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M40,36 L41.5,39.5 L45,41 L41.5,42.5 L40,46 L38.5,42.5 L35,41 L38.5,39.5 Z" />
 </vector>

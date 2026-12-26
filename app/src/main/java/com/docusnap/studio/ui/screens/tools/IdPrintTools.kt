@@ -11,7 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -263,21 +265,44 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 2: e-Aadhaar Smart Bottom-Card Slicer (with live visual cut-box overlay)
+// Tool 2: Smart e-Card Slicer (e-Aadhaar / e-PAN / e-Voter with direct touch-draggable cut box)
 @Composable
 fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fullPage by remember { mutableStateOf<Bitmap?>(null) }
+    var cardPreset by remember { mutableStateOf("e-Aadhaar") }
     var leftEdge by remember { mutableFloatStateOf(0.03f) }
     var rightEdge by remember { mutableFloatStateOf(0.97f) }
     var topEdge by remember { mutableFloatStateOf(0.70f) }
     var bottomEdge by remember { mutableFloatStateOf(0.96f) }
     var splitFrontBack by remember { mutableStateOf(true) }
     var copies by remember { mutableIntStateOf(1) }
+    var activeHandle by remember { mutableStateOf("NONE") }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun applyCardPreset(name: String) {
+        cardPreset = name
+        when (name) {
+            "e-PAN" -> {
+                leftEdge = 0.05f; rightEdge = 0.95f
+                topEdge = 0.68f; bottomEdge = 0.95f
+                splitFrontBack = true
+            }
+            "e-Voter" -> {
+                leftEdge = 0.04f; rightEdge = 0.96f
+                topEdge = 0.56f; bottomEdge = 0.92f
+                splitFrontBack = true
+            }
+            else -> { // e-Aadhaar
+                leftEdge = 0.03f; rightEdge = 0.97f
+                topEdge = 0.70f; bottomEdge = 0.96f
+                splitFrontBack = true
+            }
+        }
+    }
 
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -308,14 +333,24 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     }
 
     ToolScaffold(
-        title = "e-Aadhaar Card Slicer",
-        subtitle = "Highlight bottom card & arrange cleanly on A4",
+        title = "e-Card Slicer",
+        subtitle = "Slice e-Aadhaar, e-PAN & e-Voter cards to A4",
         onBack = onBack,
         isProcessing = processing,
         processingLabel = "Slicing card area..."
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("1. Select Unlocked e-Aadhaar Page", style = MaterialTheme.typography.titleMedium)
+            Text("1. Choose Card Type & File", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("e-Aadhaar", "e-PAN", "e-Voter").forEach { name ->
+                    FilterChip(
+                        selected = cardPreset == name,
+                        onClick = { applyCardPreset(name) },
+                        label = { Text(name) }
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PickerActionButton(
@@ -337,12 +372,17 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
         fullPage?.let { page ->
             val aspect = (page.width.toFloat() / page.height.toFloat()).coerceIn(0.55f, 1.8f)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("2. Align Cut Box Over Card Area", style = MaterialTheme.typography.titleMedium)
+                Text("2. Drag Corners / Edges Over Card", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Touch & drag any corner, edge, or inside the green box to align it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(310.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF141824)),
                     contentAlignment = Alignment.Center
@@ -350,34 +390,84 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                     Box(modifier = Modifier.aspectRatio(aspect).fillMaxSize()) {
                         Image(
                             bitmap = page.asImageBitmap(),
-                            contentDescription = "e-Aadhaar full page",
+                            contentDescription = "Card full page",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.FillBounds
                         )
-                        Canvas(modifier = Modifier.fillMaxSize()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(page) {
+                                    val tol = 0.085f
+                                    detectDragGestures(
+                                        onDragStart = { start ->
+                                            val nx = (start.x / size.width).coerceIn(0f, 1f)
+                                            val ny = (start.y / size.height).coerceIn(0f, 1f)
+                                            activeHandle = when {
+                                                abs(nx - leftEdge) < tol && abs(ny - topEdge) < tol -> "TL"
+                                                abs(nx - rightEdge) < tol && abs(ny - topEdge) < tol -> "TR"
+                                                abs(nx - leftEdge) < tol && abs(ny - bottomEdge) < tol -> "BL"
+                                                abs(nx - rightEdge) < tol && abs(ny - bottomEdge) < tol -> "BR"
+                                                abs(ny - topEdge) < tol && nx in leftEdge..rightEdge -> "T"
+                                                abs(ny - bottomEdge) < tol && nx in leftEdge..rightEdge -> "B"
+                                                abs(nx - leftEdge) < tol && ny in topEdge..bottomEdge -> "L"
+                                                abs(nx - rightEdge) < tol && ny in topEdge..bottomEdge -> "R"
+                                                nx in leftEdge..rightEdge && ny in topEdge..bottomEdge -> "MOVE"
+                                                else -> "NONE"
+                                            }
+                                        },
+                                        onDragEnd = { activeHandle = "NONE" },
+                                        onDrag = { change, drag ->
+                                            change.consume()
+                                            val dx = drag.x / size.width
+                                            val dy = drag.y / size.height
+                                            val minS = 0.12f
+                                            when (activeHandle) {
+                                                "MOVE" -> {
+                                                    val w = rightEdge - leftEdge
+                                                    val h = bottomEdge - topEdge
+                                                    leftEdge = (leftEdge + dx).coerceIn(0f, 1f - w)
+                                                    rightEdge = leftEdge + w
+                                                    topEdge = (topEdge + dy).coerceIn(0f, 1f - h)
+                                                    bottomEdge = topEdge + h
+                                                }
+                                                "L" -> leftEdge = (leftEdge + dx).coerceIn(0f, rightEdge - minS)
+                                                "R" -> rightEdge = (rightEdge + dx).coerceIn(leftEdge + minS, 1f)
+                                                "T" -> topEdge = (topEdge + dy).coerceIn(0f, bottomEdge - minS)
+                                                "B" -> bottomEdge = (bottomEdge + dy).coerceIn(topEdge + minS, 1f)
+                                                "TL" -> { leftEdge = (leftEdge + dx).coerceIn(0f, rightEdge - minS); topEdge = (topEdge + dy).coerceIn(0f, bottomEdge - minS) }
+                                                "TR" -> { rightEdge = (rightEdge + dx).coerceIn(leftEdge + minS, 1f); topEdge = (topEdge + dy).coerceIn(0f, bottomEdge - minS) }
+                                                "BL" -> { leftEdge = (leftEdge + dx).coerceIn(0f, rightEdge - minS); bottomEdge = (bottomEdge + dy).coerceIn(topEdge + minS, 1f) }
+                                                "BR" -> { rightEdge = (rightEdge + dx).coerceIn(leftEdge + minS, 1f); bottomEdge = (bottomEdge + dy).coerceIn(topEdge + minS, 1f) }
+                                            }
+                                        }
+                                    )
+                                }
+                        ) {
                             val l = size.width * leftEdge
                             val t = size.height * topEdge
                             val r = size.width * rightEdge
                             val b = size.height * bottomEdge
-                            drawRect(Color.Black.copy(alpha = 0.45f), Offset(0f, 0f), Size(size.width, t))
-                            drawRect(Color.Black.copy(alpha = 0.45f), Offset(0f, b), Size(size.width, size.height - b))
-                            drawRect(
-                                color = Color(0xFF00E676),
-                                topLeft = Offset(l, t),
-                                size = Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)),
-                                style = Stroke(width = 3.5f)
-                            )
+                            drawRect(Color.Black.copy(alpha = 0.50f), Offset(0f, 0f), Size(size.width, t))
+                            drawRect(Color.Black.copy(alpha = 0.50f), Offset(0f, b), Size(size.width, size.height - b))
+                            drawRect(Color.Black.copy(alpha = 0.50f), Offset(0f, t), Size(l, b - t))
+                            drawRect(Color.Black.copy(alpha = 0.50f), Offset(r, t), Size(size.width - r, b - t))
+
+                            val green = Color(0xFF00E676)
+                            drawRect(green, Offset(l, t), Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)), style = Stroke(width = 3f))
+                            // Corner circles for easy grabbing
+                            listOf(Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b)).forEach { pt ->
+                                drawCircle(green, radius = 11f, center = pt)
+                                drawCircle(Color.White, radius = 5f, center = pt)
+                            }
                             if (splitFrontBack) {
                                 val mid = (l + r) / 2f
-                                drawLine(Color(0xFF00E676), Offset(mid, t), Offset(mid, b), strokeWidth = 2.5f)
+                                drawLine(green, Offset(mid, t), Offset(mid, b), strokeWidth = 2.5f)
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text("Top: ${(topEdge * 100).toInt()}% • Bottom: ${(bottomEdge * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                Slider(value = topEdge, onValueChange = { topEdge = it.coerceAtMost(bottomEdge - 0.08f) }, valueRange = 0f..0.9f)
-                Slider(value = bottomEdge, onValueChange = { bottomEdge = it.coerceAtLeast(topEdge + 0.08f) }, valueRange = 0.1f..1f)
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -406,13 +496,14 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                                 val w = (page.width * (rightEdge - leftEdge)).toInt().coerceIn(20, page.width - x)
                                 val h = (page.height * (bottomEdge - topEdge)).toInt().coerceIn(20, page.height - y)
                                 val slice = Bitmap.createBitmap(page, x, y, w, h)
+                                val prefix = "${cardPreset.replace("-", "")}_A4"
                                 val out = if (splitFrontBack) {
                                     val mid = slice.width / 2
                                     val front = Bitmap.createBitmap(slice, 0, 0, mid, slice.height)
                                     val back = Bitmap.createBitmap(slice, mid, 0, slice.width - mid, slice.height)
-                                    ImageProcessor.createIdCardA4Pdf(context, front, back, copies, "eAadhaar_A4")
+                                    ImageProcessor.createIdCardA4Pdf(context, front, back, copies, prefix)
                                 } else {
-                                    ImageProcessor.createIdCardA4Pdf(context, slice, null, copies, "eAadhaar_A4")
+                                    ImageProcessor.createIdCardA4Pdf(context, slice, null, copies, prefix)
                                 }
                                 withContext(Dispatchers.Main) { resultFile = out }
                             } catch (e: Exception) {
@@ -425,13 +516,13 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Arrange Sliced Card on A4 PDF")
+                    Text("Arrange $cardPreset on Clean A4 PDF")
                 }
             }
         }
 
         error?.let { ErrorBanner(it) }
-        resultFile?.let { ResultFileCard(it, label = "e-Aadhaar A4 Sheet Ready") }
+        resultFile?.let { ResultFileCard(it, label = "$cardPreset A4 Sheet Ready") }
     }
 }
 

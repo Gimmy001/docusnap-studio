@@ -93,12 +93,12 @@ object ToolRegistry {
         ),
         ToolItem(
             id = "eaadhaar_slicer",
-            title = "e-Aadhaar Card Slicer",
-            subtitle = "Slice bottom card & arrange on A4",
+            title = "e-Card Slicer",
+            subtitle = "Slice Aadhaar, PAN & Voter to A4",
             category = ToolCategory.ID_PRINT,
             icon = Icons.Outlined.ContentCut,
             route = "tool/eaadhaar_slicer",
-            keywords = listOf("eaadhaar", "aadhaar", "slice", "crop", "cut", "pdf", "bottom")
+            keywords = listOf("eaadhaar", "aadhaar", "epan", "pan", "evoter", "voter", "slice", "crop", "cut", "pdf")
         ),
         ToolItem(
             id = "xerox_cleaner",

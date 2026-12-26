@@ -138,37 +138,72 @@ fun QuickToolChipCard(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalGlassColors.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
+    val accent = tool.category.accent
     Surface(
         modifier = modifier
-            .width(128.dp)
+            .width(124.dp)
             .clip(shape)
-            .border(BorderStroke(1.dp, glass.cardBorder), shape)
+            .border(
+                BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (glass.isDark) 0.25f else 0.9f),
+                            accent.copy(alpha = 0.16f)
+                        )
+                    )
+                ),
+                shape
+            )
             .clickable(onClick = onClick),
         shape = shape,
-        color = glass.cardSurface
+        color = glass.cardSurface,
+        shadowElevation = if (glass.isDark) 6.dp else 5.dp,
+        tonalElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.55f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(12.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .background(tool.category.accent.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                    .size(42.dp)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                accent.copy(alpha = 0.95f),
+                                accent.copy(alpha = 0.65f)
+                            )
+                        ),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .border(
+                        BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                        RoundedCornerShape(14.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = tool.icon,
                     contentDescription = tool.title,
-                    tint = tool.category.accent,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
                 )
             }
             Spacer(Modifier.height(10.dp))
             Text(
                 text = tool.title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -184,56 +219,104 @@ fun ToolGridTile(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalGlassColors.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
+    val accent = tool.category.accent
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(BorderStroke(1.dp, glass.cardBorder), shape)
+            .border(
+                BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (glass.isDark) 0.24f else 0.92f),
+                            accent.copy(alpha = 0.14f)
+                        )
+                    )
+                ),
+                shape
+            )
             .clickable(onClick = onClick),
         shape = shape,
-        color = glass.cardSurface
+        color = glass.cardSurface,
+        shadowElevation = if (glass.isDark) 7.dp else 6.dp,
+        tonalElevation = 3.dp
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.58f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(14.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
+                // Raised glossy app-icon squircle
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(46.dp)
                         .background(
-                            tool.category.accent.copy(alpha = 0.14f),
-                            RoundedCornerShape(13.dp)
+                            Brush.linearGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.96f),
+                                    accent.copy(alpha = 0.68f)
+                                )
+                            ),
+                            RoundedCornerShape(15.dp)
+                        )
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+                            RoundedCornerShape(15.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
+                    // Subtle top glossy highlight band
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp)
+                            .align(Alignment.TopCenter)
+                            .clip(RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)
+                                )
+                            )
+                    )
                     Icon(
                         imageVector = tool.icon,
                         contentDescription = tool.title,
-                        tint = tool.category.accent,
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(23.dp)
                     )
                 }
                 if (tool.badge != null) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = tool.category.accent.copy(alpha = 0.14f)
+                        shape = RoundedCornerShape(9.dp),
+                        color = accent.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = tool.badge,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = tool.category.accent,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(11.dp))
             Text(
                 text = tool.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -378,6 +378,109 @@ object ImageProcessor {
         return out
     }
 
+    fun flipHorizontal(src: Bitmap): Bitmap {
+        val m = android.graphics.Matrix().apply { preScale(-1f, 1f) }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    }
+
+    /**
+     * Apply on-device ColorMatrix tone adjustments & optional preset filter.
+     * All parameters are centered around 0f (range -1f..1f), except saturation (0f..2f, default 1f).
+     */
+    fun applyToneAndFilter(
+        src: Bitmap,
+        exposure: Float = 0f,
+        brightness: Float = 0f,
+        contrast: Float = 0f,
+        saturation: Float = 1f,
+        warmth: Float = 0f,
+        highlights: Float = 0f,
+        shadows: Float = 0f,
+        filterName: String = "Original"
+    ): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+
+        var b = brightness * 70f + exposure * 55f + shadows * 30f - highlights * 12f
+        var c = (1f + contrast * 0.65f + exposure * 0.15f + highlights * 0.15f).coerceIn(0.4f, 2.0f)
+        var s = saturation.coerceIn(0f, 2.2f)
+        var rMul = 1f + warmth * 0.20f
+        var gMul = 1f + warmth * 0.04f
+        var bMul = 1f - warmth * 0.20f
+
+        when (filterName) {
+            "Vivid" -> { s *= 1.35f; c *= 1.12f; b += 6f }
+            "Warm" -> { rMul *= 1.12f; gMul *= 1.03f; bMul *= 0.88f; b += 5f }
+            "Cool" -> { rMul *= 0.90f; bMul *= 1.14f; c *= 1.05f }
+            "Clear Doc" -> { s = 0f; c *= 1.35f; b += 18f }
+            "B&W" -> { s = 0f; c *= 1.18f }
+        }
+
+        val satMatrix = ColorMatrix().apply { setSaturation(s) }
+        val offset = (1f - c) * 128f + b
+        val toneMatrix = ColorMatrix(
+            floatArrayOf(
+                c * rMul, 0f, 0f, 0f, offset,
+                0f, c * gMul, 0f, 0f, offset,
+                0f, 0f, c * bMul, 0f, offset,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        satMatrix.postConcat(toneMatrix)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(satMatrix)
+        }
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
+    /**
+     * Remove white/gray paper background around a signature photo so only clean dark ink remains transparent.
+     * Supports optional eyedropper-picked paper color for tinted/shadowed papers.
+     */
+    fun makePaperTransparent(
+        src: Bitmap,
+        paperColor: Int = Color.WHITE,
+        tolerance: Int = 65
+    ): Bitmap {
+        val w = src.width
+        val h = src.height
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val pr = Color.red(paperColor)
+        val pg = Color.green(paperColor)
+        val pb = Color.blue(paperColor)
+        val tolSq = tolerance * tolerance * 3
+        val softEdgeSq = (tolerance + 30) * (tolerance + 30) * 3
+
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
+            val lum = (0.299f * r + 0.587f * g + 0.114f * b)
+
+            val dr = r - pr
+            val dg = g - pg
+            val db = b - pb
+            val distSq = dr * dr + dg * dg + db * db
+
+            pixels[i] = when {
+                distSq <= tolSq || lum > (255 - tolerance * 1.15f) -> Color.TRANSPARENT
+                distSq <= softEdgeSq -> {
+                    val alpha = ((distSq - tolSq).toFloat() / (softEdgeSq - tolSq).coerceAtLeast(1) * 255f)
+                        .toInt().coerceIn(0, 255)
+                    Color.argb(alpha, r, g, b)
+                }
+                else -> Color.argb(255, r, g, b)
+            }
+        }
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
     private fun writeBytes(context: Context, bytes: ByteArray, prefix: String, ext: String, folder: String): File {
         val out = FileUtils.newOutputFile(context, prefix, ext, folder)
         FileOutputStream(out).use { it.write(bytes) }

@@ -9,11 +9,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -35,10 +39,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -251,7 +259,7 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                     val selected = selectedBgColor == colorInt
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(Color(colorInt))
                             .border(
@@ -262,14 +270,16 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                             .clickable { selectedBgColor = colorInt }
                     )
                 }
-                OutlinedButton(
-                    onClick = { showColorPicker = true },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Outlined.ColorLens, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("All Colors")
-                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { showColorPicker = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Outlined.ColorLens, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Custom Color Picker (All Colors)", maxLines = 1)
             }
             Spacer(Modifier.height(12.dp))
             Text("Photo Size", style = MaterialTheme.typography.titleMedium)
@@ -356,108 +366,235 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 5: Sarkari Form Photo + Signature Combiner
+// Tool 5: Canva/PixelLab-style Photo + Signature Studio (Transparent Ink Overlay or Below Photo)
 @Composable
 fun SarkariCombinerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var signBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var rawSignBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var removePaperBg by remember { mutableStateOf(true) }
+    var paperTolerance by remember { mutableFloatStateOf(65f) }
+    var layoutMode by remember { mutableStateOf("Overlay") } // "Overlay" or "Below"
+    var sigX by remember { mutableFloatStateOf(0.55f) }
+    var sigY by remember { mutableFloatStateOf(0.76f) }
+    var sigScale by remember { mutableFloatStateOf(0.36f) }
+    var sigRotation by remember { mutableFloatStateOf(0f) }
     var targetKb by remember { mutableIntStateOf(40) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val cleanSignBitmap = remember(rawSignBitmap, removePaperBg, paperTolerance) {
+        val raw = rawSignBitmap ?: return@remember null
+        if (removePaperBg) ImageProcessor.makePaperTransparent(raw, AndroidColor.WHITE, paperTolerance.toInt())
+        else raw
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch(Dispatchers.IO) {
-            val bmp = FileUtils.decodeBitmap(context, uri, 1200)
-            withContext(Dispatchers.Main) { photoBitmap = bmp; resultFile = null }
+            val bmp = FileUtils.decodeBitmap(context, uri, 1600)
+            withContext(Dispatchers.Main) { photoBitmap = bmp; resultFile = null; error = null }
         }
     }
     val signPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch(Dispatchers.IO) {
             val bmp = FileUtils.decodeBitmap(context, uri, 1200)
-            withContext(Dispatchers.Main) { signBitmap = bmp; resultFile = null }
+            withContext(Dispatchers.Main) { rawSignBitmap = bmp; resultFile = null; error = null }
+        }
+    }
+
+    fun renderComposed(base: Bitmap, sign: Bitmap?): Bitmap {
+        if (sign == null) return base
+        return if (layoutMode == "Below") {
+            val sigStripH = (base.height * 0.28f).toInt().coerceAtLeast(140)
+            val out = Bitmap.createBitmap(base.width, base.height + sigStripH + 8, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            canvas.drawColor(AndroidColor.WHITE)
+            canvas.drawBitmap(base, 0f, 0f, null)
+            val maxW = base.width * 0.85f
+            val maxH = sigStripH * 0.8f
+            val sc = minOf(maxW / sign.width.coerceAtLeast(1), maxH / sign.height.coerceAtLeast(1))
+            val dw = sign.width * sc
+            val dh = sign.height * sc
+            val left = (base.width - dw) / 2f
+            val top = base.height + 4f + (sigStripH - dh) / 2f
+            canvas.drawBitmap(sign, null, android.graphics.RectF(left, top, left + dw, top + dh), null)
+            out
+        } else {
+            val out = base.copy(Bitmap.Config.ARGB_8888, true)
+            val canvas = android.graphics.Canvas(out)
+            val rotatedSign = if (sigRotation != 0f) ImageProcessor.rotateBitmap(sign, sigRotation) else sign
+            val drawW = out.width * sigScale.coerceIn(0.12f, 0.85f)
+            val ratio = rotatedSign.height.toFloat() / rotatedSign.width.coerceAtLeast(1)
+            val drawH = drawW * ratio
+            val cx = out.width * sigX
+            val cy = out.height * sigY
+            canvas.drawBitmap(
+                rotatedSign,
+                null,
+                android.graphics.RectF(cx - drawW / 2f, cy - drawH / 2f, cx + drawW / 2f, cy + drawH / 2f),
+                null
+            )
+            out
         }
     }
 
     ToolScaffold(
-        title = "Photo + Sign Combiner",
-        subtitle = "Merge vertically & auto-compress to 20KB–50KB",
+        title = "Photo + Sign Studio",
+        subtitle = "Clean ink signature overlay & exact KB export",
         onBack = onBack,
         isProcessing = processing,
-        processingLabel = "Merging & compressing..."
+        processingLabel = "Exporting image..."
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PickerActionButton(
-                    label = if (photoBitmap == null) "Pick Photo" else "Photo ✓",
+                    label = if (photoBitmap == null) "Add Photo" else "Photo ✓",
                     icon = Icons.Outlined.FaceRetouchingNatural,
                     onClick = { photoPicker.launch("image/*") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isPrimary = photoBitmap == null
                 )
                 PickerActionButton(
-                    label = if (signBitmap == null) "Pick Signature" else "Signature ✓",
-                    icon = Icons.Outlined.PhotoSizeSelectLarge,
+                    label = if (rawSignBitmap == null) "Add Signature" else "Sign ✓",
+                    icon = Icons.Outlined.AutoAwesome,
                     onClick = { signPicker.launch("image/*") },
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (photoBitmap != null || signBitmap != null) {
+
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Overlay" to "Drag on Photo", "Below" to "Below Photo").forEach { (key, label) ->
+                    FilterChip(
+                        selected = layoutMode == key,
+                        onClick = { layoutMode = key },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            // Live Interactive Canvas
+            photoBitmap?.let { base ->
+                val aspect = (base.width.toFloat() / base.height.toFloat()).coerceIn(0.6f, 1.8f)
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    photoBitmap?.let {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF141824)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (layoutMode == "Overlay") {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .aspectRatio(aspect)
+                                .fillMaxSize()
+                                .pointerInput(cleanSignBitmap) {
+                                    detectDragGestures { change, drag ->
+                                        change.consume()
+                                        sigX = (sigX + drag.x / size.width).coerceIn(0.05f, 0.95f)
+                                        sigY = (sigY + drag.y / size.height).coerceIn(0.05f, 0.95f)
+                                    }
+                                }
+                        ) {
+                            val boxW = constraints.maxWidth.toFloat()
+                            val boxH = constraints.maxHeight.toFloat()
+                            Image(
+                                bitmap = base.asImageBitmap(),
+                                contentDescription = "Base photo",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.FillBounds
+                            )
+                            cleanSignBitmap?.let { sig ->
+                                val sigAspect = (sig.width.toFloat() / sig.height.coerceAtLeast(1).toFloat()).coerceIn(0.5f, 6f)
+                                val drawW = boxW * sigScale
+                                val drawH = drawW / sigAspect
+                                Image(
+                                    bitmap = sig.asImageBitmap(),
+                                    contentDescription = "Draggable signature",
+                                    modifier = Modifier
+                                        .fillMaxWidth(sigScale)
+                                        .aspectRatio(sigAspect)
+                                        .align(Alignment.TopStart)
+                                        .graphicsLayer {
+                                            translationX = boxW * sigX - drawW / 2f
+                                            translationY = boxH * sigY - drawH / 2f
+                                            rotationZ = sigRotation
+                                        },
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+                        }
+                    } else {
+                        val preview = remember(base, cleanSignBitmap, layoutMode) { renderComposed(base, cleanSignBitmap) }
                         Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = "Photo preview",
-                            modifier = Modifier.weight(1f).height(100.dp).clip(RoundedCornerShape(10.dp)),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                    signBitmap?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = "Signature preview",
-                            modifier = Modifier.weight(1f).height(100.dp).clip(RoundedCornerShape(10.dp)),
+                            bitmap = preview.asImageBitmap(),
+                            contentDescription = "Combined preview",
+                            modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit
                         )
                     }
                 }
+                if (layoutMode == "Overlay" && cleanSignBitmap != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Drag photo area to move signature • Size: ${(sigScale * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = sigScale, onValueChange = { sigScale = it }, valueRange = 0.15f..0.75f)
+                    Text("Rotate: ${sigRotation.toInt()}°", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = sigRotation, onValueChange = { sigRotation = it }, valueRange = -45f..45f)
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            Text("Target Size", style = MaterialTheme.typography.titleMedium)
+
+            if (rawSignBitmap != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Remove Paper Background (Ink Only)", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = removePaperBg, onCheckedChange = { removePaperBg = it })
+                }
+                if (removePaperBg) {
+                    Text("BG Removal Strength: ${paperTolerance.toInt()}", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = paperTolerance, onValueChange = { paperTolerance = it }, valueRange = 20f..130f)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("Target Export Size", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(20, 30, 40, 50).forEach { kb ->
                     FilterChip(
                         selected = targetKb == kb,
                         onClick = { targetKb = kb },
-                        label = { Text("${kb} KB") }
+                        label = { Text("$kb KB") }
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
-                    val p = photoBitmap
-                    val s = signBitmap
-                    if (p == null || s == null) {
-                        error = "Please select both a Photo and a Signature image."
+                    val base = photoBitmap ?: run {
+                        error = "Please add a base Photo first."
                         return@Button
                     }
                     processing = true
                     error = null
                     scope.launch(Dispatchers.IO) {
-                        val merged = ImageProcessor.combinePhotoAndSignature(p, s)
-                        val out = ImageProcessor.compressToExactKb(context, merged, targetKb, "PhotoSign_${targetKb}KB")
+                        val composed = renderComposed(base, cleanSignBitmap)
+                        val out = ImageProcessor.compressToExactKb(context, composed, targetKb, "PhotoSign_${targetKb}KB")
                         withContext(Dispatchers.Main) { resultFile = out; processing = false }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Merge & Compress to ≤ ${targetKb} KB") }
+            ) { Text("Save & Compress to ≤ $targetKb KB") }
         }
         error?.let { ErrorBanner(it) }
-        resultFile?.let { ResultFileCard(it, label = "Form-Ready Combined Image") }
+        resultFile?.let { ResultFileCard(it, label = "Photo + Sign Ready") }
     }
 }
 
