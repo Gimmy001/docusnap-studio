@@ -423,11 +423,13 @@ object PdfProcessor {
                     if (renderer.pageCount == 0) return null
                     val idx = pageIndex.coerceIn(0, renderer.pageCount - 1)
                     renderer.openPage(idx).use { page ->
-                        val bmp = Bitmap.createBitmap(
-                            (page.width * scale).toInt().coerceAtLeast(300),
-                            (page.height * scale).toInt().coerceAtLeast(300),
-                            Bitmap.Config.ARGB_8888
-                        )
+                        val rawW = (page.width * scale).toInt().coerceAtLeast(300)
+                        val rawH = (page.height * scale).toInt().coerceAtLeast(300)
+                        val maxDim = 2600f
+                        val clampFactor = minOf(1f, maxDim / maxOf(rawW, rawH).toFloat())
+                        val outW = (rawW * clampFactor).toInt().coerceAtLeast(300)
+                        val outH = (rawH * clampFactor).toInt().coerceAtLeast(300)
+                        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
                         Canvas(bmp).drawColor(Color.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bmp to renderer.pageCount

@@ -123,9 +123,10 @@ fun FullScreenSignaturePadDialog(
     onDismiss: () -> Unit,
     onDone: (Bitmap) -> Unit
 ) {
-    val canvasW = 1080
-    val canvasH = 1920
+    val canvasW = 720
+    val canvasH = 1280
     var backingBitmap by remember { mutableStateOf(Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)) }
+    var drawVersion by remember { mutableIntStateOf(0) }
     val undoStack = remember { mutableStateListOf<Bitmap>() }
     var lastPoint by remember { mutableStateOf<Offset?>(null) }
 
@@ -137,23 +138,22 @@ fun FullScreenSignaturePadDialog(
     var selectedColor by remember { mutableIntStateOf(inkColors.first().second) }
     var selectedStyle by remember { mutableStateOf(PenStyle.BALLPOINT) }
     var eraserMode by remember { mutableStateOf(false) }
-    var strokeSize by remember { mutableFloatStateOf(12f) }
+    var strokeSize by remember { mutableFloatStateOf(10f) }
 
     fun pushUndo() {
         undoStack.add(backingBitmap.copy(Bitmap.Config.ARGB_8888, true))
-        if (undoStack.size > 15) undoStack.removeAt(0)
+        if (undoStack.size > 8) undoStack.removeAt(0)
     }
 
     fun drawSegment(from: Offset, to: Offset, viewW: Float, viewH: Float) {
-        val next = backingBitmap.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = AndroidCanvas(next)
+        val canvas = AndroidCanvas(backingBitmap)
         val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             style = AndroidPaint.Style.STROKE
             strokeCap = AndroidPaint.Cap.ROUND
             strokeJoin = AndroidPaint.Join.ROUND
             if (eraserMode) {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-                strokeWidth = strokeSize * 2.6f
+                strokeWidth = strokeSize * 2.8f
             } else {
                 color = selectedColor
                 alpha = selectedStyle.alpha
@@ -169,7 +169,7 @@ fun FullScreenSignaturePadDialog(
             lineTo(tx, ty)
         }
         canvas.drawPath(p, paint)
-        backingBitmap = next
+        drawVersion++
     }
 
     Dialog(
@@ -199,6 +199,7 @@ fun FullScreenSignaturePadDialog(
                             onClick = {
                                 if (undoStack.isNotEmpty()) {
                                     backingBitmap = undoStack.removeAt(undoStack.lastIndex)
+                                    drawVersion++
                                 }
                             },
                             enabled = undoStack.isNotEmpty()
@@ -213,6 +214,7 @@ fun FullScreenSignaturePadDialog(
                             onClick = {
                                 pushUndo()
                                 backingBitmap = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
+                                drawVersion++
                             }
                         ) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Clear All", tint = Color(0xFFFF8A80))
@@ -261,13 +263,14 @@ fun FullScreenSignaturePadDialog(
                                 end = Offset(size.width * 0.92f, guideY),
                                 strokeWidth = 3f
                             )
+                            // Touch drawVersion so Canvas invalidates immediately on every stroke
+                            if (drawVersion >= 0) {
+                                drawImage(
+                                    image = backingBitmap.asImageBitmap(),
+                                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+                                )
+                            }
                         }
-                        Image(
-                            bitmap = backingBitmap.asImageBitmap(),
-                            contentDescription = "Signature drawing canvas",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.FillBounds
-                        )
                     }
                 }
 

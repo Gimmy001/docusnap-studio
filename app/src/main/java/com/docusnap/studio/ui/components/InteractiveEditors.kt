@@ -861,6 +861,7 @@ fun ManualTouchUpDialog(
     onApply: (Bitmap) -> Unit
 ) {
     var working by remember { mutableStateOf(source.copy(Bitmap.Config.ARGB_8888, true)) }
+    var drawVersion by remember { mutableIntStateOf(0) }
     val undoStack = remember { mutableStateListOf<Bitmap>() }
     var mode by remember { mutableStateOf(TouchUpMode.ERASER) }
     var brushRadius by remember { mutableFloatStateOf(36f) }
@@ -870,7 +871,7 @@ fun ManualTouchUpDialog(
 
     fun pushUndo() {
         undoStack.add(working.copy(Bitmap.Config.ARGB_8888, true))
-        if (undoStack.size > 10) undoStack.removeAt(0)
+        if (undoStack.size > 6) undoStack.removeAt(0)
     }
 
     Dialog(
@@ -886,7 +887,12 @@ fun ManualTouchUpDialog(
                 ) {
                     Text("Manual BG Touch-Up", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     IconButton(
-                        onClick = { if (undoStack.isNotEmpty()) working = undoStack.removeAt(undoStack.lastIndex) },
+                        onClick = {
+                            if (undoStack.isNotEmpty()) {
+                                working = undoStack.removeAt(undoStack.lastIndex)
+                                drawVersion++
+                            }
+                        },
                         enabled = undoStack.isNotEmpty()
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray)
@@ -916,13 +922,12 @@ fun ManualTouchUpDialog(
                                                 change.consume()
                                                 val px = (change.position.x / size.width * working.width)
                                                 val py = (change.position.y / size.height * working.height)
-                                                val next = working.copy(Bitmap.Config.ARGB_8888, true)
-                                                val c = AndroidCanvas(next)
+                                                val c = AndroidCanvas(working)
                                                 val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                                                     xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
                                                 }
                                                 c.drawCircle(px, py, brushRadius, p)
-                                                working = next
+                                                drawVersion++
                                             }
                                         )
                                     }
@@ -933,8 +938,7 @@ fun ManualTouchUpDialog(
                                             onDragEnd = {
                                                 if (lassoPoints.size > 3) {
                                                     pushUndo()
-                                                    val next = working.copy(Bitmap.Config.ARGB_8888, true)
-                                                    val c = AndroidCanvas(next)
+                                                    val c = AndroidCanvas(working)
                                                     val ap = AndroidPath().apply {
                                                         val f = lassoPoints.first()
                                                         moveTo(f.x / size.width * working.width, f.y / size.height * working.height)
@@ -947,7 +951,7 @@ fun ManualTouchUpDialog(
                                                         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
                                                     }
                                                     c.drawPath(ap, p)
-                                                    working = next
+                                                    drawVersion++
                                                 }
                                                 lassoPoints.clear()
                                             }
@@ -960,14 +964,20 @@ fun ManualTouchUpDialog(
                                             val py = (offset.y / size.height * working.height).toInt().coerceIn(0, working.height - 1)
                                             val target = working.getPixel(px, py)
                                             working = ImageProcessor.makePaperTransparent(working, target, colorTolerance.toInt())
+                                            drawVersion++
                                         }
                                     }
                                 }
                             }
                     ) {
-                        Image(bitmap = working.asImageBitmap(), contentDescription = "Touch-up preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                        if (lassoPoints.size > 1) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (drawVersion >= 0) {
+                                drawImage(
+                                    image = working.asImageBitmap(),
+                                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+                                )
+                            }
+                            if (lassoPoints.size > 1) {
                                 val path = Path().apply {
                                     moveTo(lassoPoints.first().x, lassoPoints.first().y)
                                     lassoPoints.drop(1).forEach { lineTo(it.x, it.y) }
