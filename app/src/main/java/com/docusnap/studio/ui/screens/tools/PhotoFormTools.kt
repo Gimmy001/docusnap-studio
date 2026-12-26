@@ -560,8 +560,49 @@ fun SarkariCombinerScreen(onBack: () -> Unit) {
                     Switch(checked = removePaperBg, onCheckedChange = { removePaperBg = it })
                 }
                 if (removePaperBg) {
+                    val rawSig = rawSignBitmap!!
+                    Text(
+                        "Tap the paper area below to pick its exact color (works for yellow/shadowed paper):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                .pointerInput(rawSig) {
+                                    detectTapGestures { offset ->
+                                        val px = (offset.x / size.width * rawSig.width).toInt().coerceIn(0, rawSig.width - 1)
+                                        val py = (offset.y / size.height * rawSig.height).toInt().coerceIn(0, rawSig.height - 1)
+                                        pickedPaperColor = rawSig.getPixel(px, py)
+                                    }
+                                }
+                        ) {
+                            Image(
+                                bitmap = rawSig.asImageBitmap(),
+                                contentDescription = "Tap paper color",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.FillBounds
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(pickedPaperColor))
+                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Text("BG Removal Strength: ${paperTolerance.toInt()}", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = paperTolerance, onValueChange = { paperTolerance = it }, valueRange = 20f..130f)
+                    Slider(value = paperTolerance, onValueChange = { paperTolerance = it }, valueRange = 20f..140f)
                 }
             }
 
