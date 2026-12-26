@@ -1,14 +1,18 @@
 package com.docusnap.studio.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.docusnap.studio.utils.FileUtils
 import java.io.File
@@ -55,6 +59,64 @@ object FileRepository {
         else -> "image/jpeg"
     }
 
+    /**
+     * Save generated file permanently to public device Gallery (images)
+     * or Downloads folder (PDFs) using MediaStore so it appears immediately.
+     */
+    fun saveToGalleryOrDownloads(context: Context, file: File): Result<String> = runCatching {
+        val mime = mimeTypeFor(file)
+        val isPdf = file.extension.equals("pdf", ignoreCase = true)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val (collection, relativePath, label) = if (isPdf) {
+                Triple(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    "${Environment.DIRECTORY_DOWNLOADS}/DocuSnap Studio",
+                    "Downloads/DocuSnap Studio"
+                )
+            } else {
+                Triple(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    "${Environment.DIRECTORY_PICTURES}/DocuSnap Studio",
+                    "Gallery (Pictures/DocuSnap Studio)"
+                )
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values)
+                ?: error("Could not create destination file")
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(file).use { input -> input.copyTo(out) }
+            } ?: error("Could not write file")
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            "Saved to $label"
+        } else {
+            val baseDir = if (isPdf) {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            } else {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            }
+            val targetDir = File(baseDir, "DocuSnap Studio")
+            if (!targetDir.exists()) targetDir.mkdirs()
+            val dest = File(targetDir, file.name)
+            file.copyTo(dest, overwrite = true)
+            if (!isPdf) {
+                val mediaScan = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE).apply {
+                    data = android.net.Uri.fromFile(dest)
+                }
+                context.sendBroadcast(mediaScan)
+            }
+            if (isPdf) "Saved to Downloads/DocuSnap Studio" else "Saved to Gallery"
+        }
+    }
+
     fun openFile(context: Context, file: File) {
         val uri = getUriForFile(context, file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -80,7 +142,7 @@ object FileRepository {
 
     fun printPdf(context: Context, file: File) {
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-        val jobName = "DocuSnap - ${file.name}"
+        val jobName = file.nameWithoutExtension
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
                 oldAttributes: PrintAttributes?,

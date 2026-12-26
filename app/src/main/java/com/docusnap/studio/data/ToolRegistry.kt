@@ -36,31 +36,26 @@ import com.docusnap.studio.ui.theme.AccentUtilities
 enum class ToolCategory(
     val id: String,
     val title: String,
-    val subtitle: String,
     val accent: Color
 ) {
     ID_PRINT(
         id = "id_print",
-        title = "ID & Print Studio",
-        subtitle = "Aadhaar print sheets, slicing & Xerox cleanup",
+        title = "ID & Print",
         accent = AccentIdPrint
     ),
     PHOTO_FORM(
         id = "photo_form",
-        title = "Passport Photo & Form Studio",
-        subtitle = "AI BG removal, Sarkari combiner & KB resizer",
+        title = "Passport & Form",
         accent = AccentPhotoForm
     ),
     PDF_SUITE(
         id = "pdf_suite",
-        title = "Complete iLovePDF Suite",
-        subtitle = "12 native offline PDF editing & security tools",
+        title = "PDF Tools",
         accent = AccentPdfSuite
     ),
     UTILITIES(
         id = "utilities",
-        title = "Smart Image & Quick Utilities",
-        subtitle = "Converters, EXIF privacy, QR & receipt maker",
+        title = "Image & Utilities",
         accent = AccentUtilities
     )
 }
@@ -81,17 +76,15 @@ data class ToolItem(
 
 /**
  * Scalable data-driven ToolRegistry.
- * Adding 75+ future Jellykit-style Text, Image, Barcode, Unit, Finance & Utility tools
- * in Phase 2/3 only requires registering new ToolItem entries here without refactoring UI.
  */
 object ToolRegistry {
 
     val phase1Tools: List<ToolItem> = listOf(
-        // Category 1 — ID & Print Studio
+        // ID & Print
         ToolItem(
             id = "id_card_a4",
             title = "ID Card A4 Print",
-            subtitle = "Front & back 85.6×54mm with cut lines",
+            subtitle = "Crop front & back, print on A4",
             category = ToolCategory.ID_PRINT,
             icon = Icons.Outlined.Badge,
             route = "tool/id_card_a4",
@@ -101,7 +94,7 @@ object ToolRegistry {
         ToolItem(
             id = "eaadhaar_slicer",
             title = "e-Aadhaar Card Slicer",
-            subtitle = "Extract bottom card & arrange on A4",
+            subtitle = "Slice bottom card & arrange on A4",
             category = ToolCategory.ID_PRINT,
             icon = Icons.Outlined.ContentCut,
             route = "tool/eaadhaar_slicer",
@@ -110,18 +103,18 @@ object ToolRegistry {
         ToolItem(
             id = "xerox_cleaner",
             title = "Xerox Doc Cleaner",
-            subtitle = "High-contrast B&W enhance for faded docs",
+            subtitle = "B&W enhance & color spot eraser",
             category = ToolCategory.ID_PRINT,
             icon = Icons.Outlined.AutoFixHigh,
             route = "tool/xerox_cleaner",
-            keywords = listOf("xerox", "scan", "clean", "bw", "black", "white", "contrast", "document")
+            keywords = listOf("xerox", "scan", "clean", "bw", "black", "white", "contrast", "eraser", "color")
         ),
 
-        // Category 2 — Passport Photo & Form Studio
+        // Passport & Form
         ToolItem(
             id = "passport_photo",
             title = "Passport Photo + BG",
-            subtitle = "ML Kit BG removal & A4/4×6 print sheet",
+            subtitle = "Auto BG remover & A4/4×6 sheets",
             category = ToolCategory.PHOTO_FORM,
             icon = Icons.Outlined.FaceRetouchingNatural,
             route = "tool/passport_photo",
@@ -131,7 +124,7 @@ object ToolRegistry {
         ToolItem(
             id = "sarkari_combiner",
             title = "Photo + Sign Combiner",
-            subtitle = "Vertical merge & auto 20KB–50KB output",
+            subtitle = "Vertical merge & 20KB–50KB output",
             category = ToolCategory.PHOTO_FORM,
             icon = Icons.Outlined.FilterNone,
             route = "tool/sarkari_combiner",
@@ -141,14 +134,14 @@ object ToolRegistry {
         ToolItem(
             id = "kb_resizer",
             title = "Exact KB Resizer",
-            subtitle = "Compress image to 20KB, 50KB, 100KB",
+            subtitle = "Custom KB/MB image compression",
             category = ToolCategory.PHOTO_FORM,
             icon = Icons.Outlined.PhotoSizeSelectLarge,
             route = "tool/kb_resizer",
-            keywords = listOf("kb", "resize", "size", "compress", "target", "20kb", "50kb", "100kb", "form")
+            keywords = listOf("kb", "mb", "resize", "size", "compress", "target", "20kb", "50kb", "100kb", "form")
         ),
 
-        // Category 3 — Complete iLovePDF Suite
+        // PDF Tools
         ToolItem(
             id = "pdf_unlock",
             title = "PDF Unlock",
@@ -189,11 +182,11 @@ object ToolRegistry {
         ToolItem(
             id = "pdf_compress",
             title = "Compress PDF",
-            subtitle = "Shrink PDF file size offline",
+            subtitle = "Shrink PDF by preset or target KB",
             category = ToolCategory.PDF_SUITE,
             icon = Icons.Outlined.Compress,
             route = "tool/pdf_compress",
-            keywords = listOf("compress", "shrink", "reduce", "size", "pdf")
+            keywords = listOf("compress", "shrink", "reduce", "size", "kb", "pdf")
         ),
         ToolItem(
             id = "img_to_pdf",
@@ -252,18 +245,18 @@ object ToolRegistry {
         ToolItem(
             id = "pdf_reader",
             title = "Fast PDF Reader",
-            subtitle = "Open, zoom & inspect PDFs offline",
+            subtitle = "Open, inspect & flip PDF pages",
             category = ToolCategory.PDF_SUITE,
             icon = Icons.Outlined.MenuBook,
             route = "tool/pdf_reader",
             keywords = listOf("read", "view", "reader", "viewer", "open", "pdf")
         ),
 
-        // Category 4 — Smart Image & Quick Utilities
+        // Image & Utilities
         ToolItem(
             id = "img_converter",
             title = "Format Converter",
-            subtitle = "Convert JPG, PNG & WebP offline",
+            subtitle = "Convert JPG, PNG & WebP easily",
             category = ToolCategory.UTILITIES,
             icon = Icons.Outlined.Transform,
             route = "tool/img_converter",
@@ -290,16 +283,16 @@ object ToolRegistry {
         ToolItem(
             id = "crop_rotate",
             title = "Crop & Rotate",
-            subtitle = "Quick preset aspect crop & 90° rotate",
+            subtitle = "Free crop, ratios & angle straighten",
             category = ToolCategory.UTILITIES,
             icon = Icons.Outlined.CropRotate,
             route = "tool/crop_rotate",
-            keywords = listOf("crop", "rotate", "flip", "aspect", "image", "photo")
+            keywords = listOf("crop", "rotate", "flip", "aspect", "ratio", "image", "photo")
         ),
         ToolItem(
             id = "qr_generator",
             title = "QR & Barcode Maker",
-            subtitle = "Create QR, Code128, EAN-13 offline",
+            subtitle = "Create QR, Code128 & EAN-13",
             category = ToolCategory.UTILITIES,
             icon = Icons.Outlined.QrCode2,
             route = "tool/qr_generator",
@@ -308,7 +301,7 @@ object ToolRegistry {
         ToolItem(
             id = "qr_scanner",
             title = "Live QR Scanner",
-            subtitle = "Instant camera scan via ML Kit",
+            subtitle = "Instant camera QR & barcode scan",
             category = ToolCategory.UTILITIES,
             icon = Icons.Outlined.QrCodeScanner,
             route = "tool/qr_scanner",
@@ -325,7 +318,6 @@ object ToolRegistry {
         )
     )
 
-    // Extension point for future Phase 2 & 3 plugins (75+ Jellykit-style utility tools)
     private val extraRegisteredTools = mutableListOf<ToolItem>()
 
     fun registerPluginTools(tools: List<ToolItem>) {

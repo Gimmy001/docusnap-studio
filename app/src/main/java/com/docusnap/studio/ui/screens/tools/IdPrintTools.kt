@@ -1,25 +1,44 @@
 package com.docusnap.studio.ui.screens.tools
 
 import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,12 +53,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.docusnap.studio.ui.components.ErrorBanner
 import com.docusnap.studio.ui.components.GlassCard
+import com.docusnap.studio.ui.components.InteractiveCropDialog
 import com.docusnap.studio.ui.components.PickerActionButton
 import com.docusnap.studio.ui.components.ResultFileCard
 import com.docusnap.studio.ui.components.ToolScaffold
@@ -52,13 +77,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-// Tool 1: Aadhaar / ID Card A4 Print Layout
+// Tool 1: Aadhaar / ID Card A4 Print Layout (with interactive crop editor & clean output)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IdCardA4PrintScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var frontBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var backBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cropTarget by remember { mutableStateOf<String?>(null) } // "front" or "back"
     var copies by remember { mutableIntStateOf(1) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -67,29 +94,60 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     val frontPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val bmp = FileUtils.decodeBitmap(context, uri, 1800)
-                withContext(Dispatchers.Main) { frontBitmap = bmp; resultFile = null; error = null }
+                val bmp = FileUtils.decodeBitmap(context, uri, 2000)
+                withContext(Dispatchers.Main) {
+                    if (bmp != null) {
+                        frontBitmap = bmp
+                        cropTarget = "front" // Automatically open crop editor to remove extra background!
+                        resultFile = null
+                        error = null
+                    }
+                }
             }
         }
     }
     val backPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val bmp = FileUtils.decodeBitmap(context, uri, 1800)
-                withContext(Dispatchers.Main) { backBitmap = bmp; resultFile = null; error = null }
+                val bmp = FileUtils.decodeBitmap(context, uri, 2000)
+                withContext(Dispatchers.Main) {
+                    if (bmp != null) {
+                        backBitmap = bmp
+                        cropTarget = "back"
+                        resultFile = null
+                        error = null
+                    }
+                }
             }
         }
     }
 
+    if (cropTarget == "front" && frontBitmap != null) {
+        InteractiveCropDialog(
+            source = frontBitmap!!,
+            initialRatioLabel = "ID Card",
+            onDismiss = { cropTarget = null },
+            onApply = { cropped -> frontBitmap = cropped; cropTarget = null }
+        )
+    }
+    if (cropTarget == "back" && backBitmap != null) {
+        InteractiveCropDialog(
+            source = backBitmap!!,
+            initialRatioLabel = "ID Card",
+            onDismiss = { cropTarget = null },
+            onApply = { cropped -> backBitmap = cropped; cropTarget = null }
+        )
+    }
+
     ToolScaffold(
         title = "ID Card A4 Print",
-        subtitle = "Standard 85.6 × 54 mm with dashed cut lines",
+        subtitle = "Crop front & back cleanly, print on A4",
         onBack = onBack,
         isProcessing = processing,
-        processingLabel = "Generating A4 print PDF..."
+        processingLabel = "Generating clean A4 PDF..."
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("1. Pick Card Sides", style = MaterialTheme.typography.titleMedium)
+            Text("1. Pick & Crop Card Sides", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PickerActionButton(
@@ -109,20 +167,52 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     frontBitmap?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = "Front preview",
-                            modifier = Modifier.weight(1f).height(95.dp).clip(RoundedCornerShape(10.dp)),
-                            contentScale = ContentScale.Crop
-                        )
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(
+                                bitmap = it.asImageBitmap(),
+                                contentDescription = "Front preview",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(98.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { cropTarget = "front" },
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { cropTarget = "front" },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Crop Front")
+                            }
+                        }
                     }
                     backBitmap?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = "Back preview",
-                            modifier = Modifier.weight(1f).height(95.dp).clip(RoundedCornerShape(10.dp)),
-                            contentScale = ContentScale.Crop
-                        )
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(
+                                bitmap = it.asImageBitmap(),
+                                contentDescription = "Back preview",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(98.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { cropTarget = "back" },
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { cropTarget = "back" },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Crop Back")
+                            }
+                        }
                     }
                 }
             }
@@ -131,12 +221,12 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("2. Copies on A4 Sheet", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (1..4).forEach { count ->
                     FilterChip(
                         selected = copies == count,
                         onClick = { copies = count },
-                        label = { Text("$count ${if (count == 1) "Copy" else "Copies"}") }
+                        label = { Text("$count×") }
                     )
                 }
             }
@@ -164,7 +254,7 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text("Generate A4 Print PDF")
+                Text("Generate Clean A4 PDF")
             }
         }
 
@@ -173,13 +263,17 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 2: e-Aadhaar Smart Bottom-Card Slicer
+// Tool 2: e-Aadhaar Smart Bottom-Card Slicer (with live visual cut-box overlay)
 @Composable
 fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fullPage by remember { mutableStateOf<Bitmap?>(null) }
-    var topPercent by remember { mutableFloatStateOf(0.71f) }
+    var leftEdge by remember { mutableFloatStateOf(0.03f) }
+    var rightEdge by remember { mutableFloatStateOf(0.97f) }
+    var topEdge by remember { mutableFloatStateOf(0.70f) }
+    var bottomEdge by remember { mutableFloatStateOf(0.96f) }
+    var splitFrontBack by remember { mutableStateOf(true) }
     var copies by remember { mutableIntStateOf(1) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -197,7 +291,7 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                         fullPage = rendered.first
                         resultFile = null
                     } else {
-                        error = "Could not render PDF. If password-protected, use PDF Unlock first."
+                        error = "Could not open PDF. If password-protected, use PDF Unlock first."
                     }
                 }
             }
@@ -215,13 +309,13 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
 
     ToolScaffold(
         title = "e-Aadhaar Card Slicer",
-        subtitle = "Slice bottom card area & arrange cleanly on A4",
+        subtitle = "Highlight bottom card & arrange cleanly on A4",
         onBack = onBack,
         isProcessing = processing,
-        processingLabel = "Slicing e-Aadhaar card..."
+        processingLabel = "Slicing card area..."
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("1. Select Unlocked e-Aadhaar", style = MaterialTheme.typography.titleMedium)
+            Text("1. Select Unlocked e-Aadhaar Page", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PickerActionButton(
@@ -241,24 +335,57 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
         }
 
         fullPage?.let { page ->
+            val aspect = (page.width.toFloat() / page.height.toFloat()).coerceIn(0.55f, 1.8f)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("2. Adjust Cut Line (${(topPercent * 100).toInt()}% from top)", style = MaterialTheme.typography.titleMedium)
-                Slider(
-                    value = topPercent,
-                    onValueChange = { topPercent = it },
-                    valueRange = 0.50f..0.85f
-                )
-                val cropY = (page.height * topPercent).toInt().coerceIn(0, page.height - 20)
-                val previewSlice = remember(page, topPercent) {
-                    Bitmap.createBitmap(page, 0, cropY, page.width, page.height - cropY)
+                Text("2. Align Cut Box Over Card Area", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141824)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(modifier = Modifier.aspectRatio(aspect).fillMaxSize()) {
+                        Image(
+                            bitmap = page.asImageBitmap(),
+                            contentDescription = "e-Aadhaar full page",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val l = size.width * leftEdge
+                            val t = size.height * topEdge
+                            val r = size.width * rightEdge
+                            val b = size.height * bottomEdge
+                            drawRect(Color.Black.copy(alpha = 0.45f), Offset(0f, 0f), Size(size.width, t))
+                            drawRect(Color.Black.copy(alpha = 0.45f), Offset(0f, b), Size(size.width, size.height - b))
+                            drawRect(
+                                color = Color(0xFF00E676),
+                                topLeft = Offset(l, t),
+                                size = Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)),
+                                style = Stroke(width = 3.5f)
+                            )
+                            if (splitFrontBack) {
+                                val mid = (l + r) / 2f
+                                drawLine(Color(0xFF00E676), Offset(mid, t), Offset(mid, b), strokeWidth = 2.5f)
+                            }
+                        }
+                    }
                 }
-                Image(
-                    bitmap = previewSlice.asImageBitmap(),
-                    contentDescription = "Sliced bottom card preview",
-                    modifier = Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Fit
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
+                Text("Top: ${(topEdge * 100).toInt()}% • Bottom: ${(bottomEdge * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                Slider(value = topEdge, onValueChange = { topEdge = it.coerceAtMost(bottomEdge - 0.08f) }, valueRange = 0f..0.9f)
+                Slider(value = bottomEdge, onValueChange = { bottomEdge = it.coerceAtLeast(topEdge + 0.08f) }, valueRange = 0.1f..1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Split Middle into Front & Back", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = splitFrontBack, onCheckedChange = { splitFrontBack = it })
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..3).forEach { count ->
                         FilterChip(
@@ -274,10 +401,19 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
                         processing = true
                         scope.launch(Dispatchers.IO) {
                             try {
-                                val midX = previewSlice.width / 2
-                                val front = Bitmap.createBitmap(previewSlice, 0, 0, midX, previewSlice.height)
-                                val back = Bitmap.createBitmap(previewSlice, midX, 0, previewSlice.width - midX, previewSlice.height)
-                                val out = ImageProcessor.createIdCardA4Pdf(context, front, back, copies, "eAadhaar_Card_A4")
+                                val x = (page.width * leftEdge).toInt().coerceIn(0, page.width - 20)
+                                val y = (page.height * topEdge).toInt().coerceIn(0, page.height - 20)
+                                val w = (page.width * (rightEdge - leftEdge)).toInt().coerceIn(20, page.width - x)
+                                val h = (page.height * (bottomEdge - topEdge)).toInt().coerceIn(20, page.height - y)
+                                val slice = Bitmap.createBitmap(page, x, y, w, h)
+                                val out = if (splitFrontBack) {
+                                    val mid = slice.width / 2
+                                    val front = Bitmap.createBitmap(slice, 0, 0, mid, slice.height)
+                                    val back = Bitmap.createBitmap(slice, mid, 0, slice.width - mid, slice.height)
+                                    ImageProcessor.createIdCardA4Pdf(context, front, back, copies, "eAadhaar_A4")
+                                } else {
+                                    ImageProcessor.createIdCardA4Pdf(context, slice, null, copies, "eAadhaar_A4")
+                                }
                                 withContext(Dispatchers.Main) { resultFile = out }
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) { error = e.message ?: "Failed to slice card" }
@@ -299,15 +435,25 @@ fun EAadhaarSlicerScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 3: Old Xerox / Document Cleaner
+// Tool 3: Xerox Doc Cleaner (B&W Enhance + Selective Color Spot Eraser inside selection box)
 @Composable
 fun XeroxCleanerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var original by remember { mutableStateOf<Bitmap?>(null) }
-    var contrast by remember { mutableFloatStateOf(1.85f) }
-    var binaryMode by remember { mutableStateOf(true) }
-    var cleaned by remember { mutableStateOf<Bitmap?>(null) }
+    var working by remember { mutableStateOf<Bitmap?>(null) }
+    var mode by remember { mutableStateOf("Enhance") } // "Enhance" or "Color Eraser"
+    var contrast by remember { mutableFloatStateOf(1.65f) }
+    var binaryMode by remember { mutableStateOf(false) }
+
+    // Selective color eraser state
+    var pickedColor by remember { mutableIntStateOf(AndroidColor.BLACK) }
+    var tolerance by remember { mutableFloatStateOf(45f) }
+    var boxLeft by remember { mutableFloatStateOf(0.15f) }
+    var boxTop by remember { mutableFloatStateOf(0.15f) }
+    var boxRight by remember { mutableFloatStateOf(0.85f) }
+    var boxBottom by remember { mutableFloatStateOf(0.85f) }
+
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
 
@@ -317,7 +463,7 @@ fun XeroxCleanerScreen(onBack: () -> Unit) {
                 val bmp = FileUtils.decodeBitmap(context, uri, 1800)
                 withContext(Dispatchers.Main) {
                     original = bmp
-                    cleaned = bmp?.let { ImageProcessor.applyXeroxCleanup(it, contrast, -35f, binaryMode) }
+                    working = bmp
                     resultFile = null
                 }
             }
@@ -326,79 +472,184 @@ fun XeroxCleanerScreen(onBack: () -> Unit) {
 
     ToolScaffold(
         title = "Xerox Doc Cleaner",
-        subtitle = "High-contrast B&W enhancement for faded papers",
+        subtitle = "B&W enhance & selective color spot eraser",
         onBack = onBack,
         isProcessing = processing
     ) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
-                label = "Pick Document Photo",
+                label = if (original == null) "Pick Document Photo" else "Change Document Photo",
                 icon = Icons.Outlined.AutoFixHigh,
                 onClick = { picker.launch("image/*") },
                 isPrimary = true
             )
-            Spacer(Modifier.height(12.dp))
-            Text("Contrast Strength: ${String.format("%.2f", contrast)}", style = MaterialTheme.typography.titleSmall)
-            Slider(
-                value = contrast,
-                onValueChange = { contrast = it },
-                valueRange = 1.1f..2.8f,
-                onValueChangeFinished = {
-                    original?.let { src ->
-                        cleaned = ImageProcessor.applyXeroxCleanup(src, contrast, -35f, binaryMode)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Enhance", "Color Eraser").forEach { tab ->
+                    FilterChip(
+                        selected = mode == tab,
+                        onClick = { mode = tab },
+                        label = { Text(tab) }
+                    )
+                }
+            }
+
+            if (mode == "Enhance") {
+                Spacer(Modifier.height(8.dp))
+                Text("Contrast Strength: ${String.format("%.2f", contrast)}", style = MaterialTheme.typography.titleSmall)
+                Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 1.0f..2.6f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Crisp B&W Threshold", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = binaryMode, onCheckedChange = { binaryMode = it })
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        val src = original ?: return@Button
+                        processing = true
+                        scope.launch(Dispatchers.IO) {
+                            val out = ImageProcessor.applyXeroxCleanup(src, contrast, -25f, binaryMode)
+                            withContext(Dispatchers.Main) { working = out; processing = false }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Apply B&W Enhancement") }
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Tap any spot on the image below to pick the exact color to erase, then adjust the box so other text stays untouched.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Picked Color:", style = MaterialTheme.typography.bodySmall)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(pickedColor))
+                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    )
+                    Text("Tolerance: ${tolerance.toInt()}", style = MaterialTheme.typography.bodySmall)
+                }
+                Slider(value = tolerance, onValueChange = { tolerance = it }, valueRange = 10f..140f)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Left ${(boxLeft * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = boxLeft, onValueChange = { boxLeft = it.coerceAtMost(boxRight - 0.05f) }, valueRange = 0f..0.95f)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Right ${(boxRight * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = boxRight, onValueChange = { boxRight = it.coerceAtLeast(boxLeft + 0.05f) }, valueRange = 0.05f..1f)
                     }
                 }
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Crisp White Background Threshold", style = MaterialTheme.typography.bodyMedium)
-                Switch(
-                    checked = binaryMode,
-                    onCheckedChange = {
-                        binaryMode = it
-                        original?.let { src ->
-                            cleaned = ImageProcessor.applyXeroxCleanup(src, contrast, -35f, binaryMode)
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Top ${(boxTop * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = boxTop, onValueChange = { boxTop = it.coerceAtMost(boxBottom - 0.05f) }, valueRange = 0f..0.95f)
                     }
-                )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Bottom ${(boxBottom * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = boxBottom, onValueChange = { boxBottom = it.coerceAtLeast(boxTop + 0.05f) }, valueRange = 0.05f..1f)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val src = working ?: return@Button
+                            processing = true
+                            scope.launch(Dispatchers.IO) {
+                                val region = RectF(boxLeft, boxTop, boxRight, boxBottom)
+                                val out = ImageProcessor.removeColorInRegion(src, pickedColor, tolerance.toInt(), region)
+                                withContext(Dispatchers.Main) { working = out; processing = false }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Erase Color in Box") }
+                    OutlinedButton(
+                        onClick = { working = original },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Icon(Icons.Outlined.Refresh, contentDescription = "Reset") }
+                }
             }
         }
 
-        cleaned?.let { preview ->
+        working?.let { preview ->
+            val aspect = (preview.width.toFloat() / preview.height.toFloat()).coerceIn(0.55f, 1.8f)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Enhanced Preview", style = MaterialTheme.typography.titleMedium)
+                Text(if (mode == "Color Eraser") "Tap Image to Pick Color" else "Enhanced Preview", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                Image(
-                    bitmap = preview.asImageBitmap(),
-                    contentDescription = "Cleaned scan",
-                    modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Fit
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141824)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(aspect)
+                            .fillMaxSize()
+                            .pointerInput(preview, mode) {
+                                if (mode == "Color Eraser") {
+                                    detectTapGestures { offset ->
+                                        val px = (offset.x / size.width * preview.width).toInt().coerceIn(0, preview.width - 1)
+                                        val py = (offset.y / size.height * preview.height).toInt().coerceIn(0, preview.height - 1)
+                                        pickedColor = preview.getPixel(px, py)
+                                    }
+                                }
+                            }
+                    ) {
+                        Image(
+                            bitmap = preview.asImageBitmap(),
+                            contentDescription = "Document preview",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds
+                        )
+                        if (mode == "Color Eraser") {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawRect(
+                                    color = Color(0xFFFF5252),
+                                    topLeft = Offset(size.width * boxLeft, size.height * boxTop),
+                                    size = Size(
+                                        (size.width * (boxRight - boxLeft)).coerceAtLeast(1f),
+                                        (size.height * (boxBottom - boxTop)).coerceAtLeast(1f)
+                                    ),
+                                    style = Stroke(width = 3.5f)
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
                             processing = true
                             scope.launch(Dispatchers.IO) {
-                                val out = FileUtils.newOutputFile(context, "XeroxClean", "jpg", "Images")
-                                FileOutputStream(out).use { preview.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                                val out = FileUtils.newOutputFile(context, "CleanedDoc", "jpg", "Images")
+                                FileOutputStream(out).use { preview.compress(Bitmap.CompressFormat.JPEG, 93, it) }
                                 withContext(Dispatchers.Main) { resultFile = out; processing = false }
                             }
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
                     ) { Text("Save JPG") }
-                    Spacer(Modifier.width(4.dp))
                     Button(
                         onClick = {
                             processing = true
                             scope.launch(Dispatchers.IO) {
-                                val tmp = File.createTempFile("xerox_", ".jpg", context.cacheDir)
-                                FileOutputStream(tmp).use { preview.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                                val out = PdfProcessor.imagesToPdf(context, listOf(Uri.fromFile(tmp)), "XeroxClean")
+                                val tmp = File.createTempFile("clean_", ".jpg", context.cacheDir)
+                                FileOutputStream(tmp).use { preview.compress(Bitmap.CompressFormat.JPEG, 93, it) }
+                                val out = PdfProcessor.imagesToPdf(context, listOf(Uri.fromFile(tmp)), "CleanedDoc")
                                 tmp.delete()
                                 withContext(Dispatchers.Main) { resultFile = out; processing = false }
                             }

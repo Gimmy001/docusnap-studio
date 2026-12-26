@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Share
+import android.widget.Toast
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -121,7 +123,7 @@ fun PrivacyTrustBanner(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.width(10.dp))
             Text(
-                text = "🔒 100% On-Device Privacy • Zero Server Uploads — Your documents stay strictly on your phone.",
+                text = "100% On-Device Privacy • Zero Server Uploads — Your documents stay strictly on your phone.",
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = glass.privacyAccent
             )
@@ -318,15 +320,29 @@ fun ResultFileCard(
             }
         }
         Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                FileRepository.saveToGalleryOrDownloads(context, file)
+                    .onSuccess { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                    .onFailure { err -> Toast.makeText(context, "Save failed: ${err.message}", Toast.LENGTH_SHORT).show() }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = glass.privacyAccent)
+        ) {
+            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+            Spacer(Modifier.width(6.dp))
+            Text(if (isPdf) "Download PDF to Downloads" else "Save to Gallery", color = Color.White, maxLines = 1)
+        }
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(
+            OutlinedButton(
                 onClick = { FileRepository.openFile(context, file) },
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))

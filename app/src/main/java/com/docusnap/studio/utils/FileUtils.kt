@@ -40,6 +40,21 @@ object FileUtils {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
     }
 
+    fun getUriSizeBytes(context: Context, uri: Uri): Long {
+        return try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (idx >= 0 && !cursor.isNull(idx)) return cursor.getLong(idx)
+                    }
+                }
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     fun copyUriToTempFile(context: Context, uri: Uri, ext: String = "pdf"): File {
         val temp = File.createTempFile("ds_tmp_", ".$ext", context.cacheDir)
         context.contentResolver.openInputStream(uri)?.use { input ->

@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -172,6 +174,13 @@ fun MyFilesScreen() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
+                        IconButton(onClick = {
+                            FileRepository.saveToGalleryOrDownloads(context, item.file)
+                                .onSuccess { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                .onFailure { err -> Toast.makeText(context, "Save failed: ${err.message}", Toast.LENGTH_SHORT).show() }
+                        }) {
+                            Icon(Icons.Outlined.Download, contentDescription = "Save to device")
+                        }
                         IconButton(onClick = { FileRepository.openFile(context, item.file) }) {
                             Icon(Icons.Outlined.OpenInNew, contentDescription = "Open")
                         }

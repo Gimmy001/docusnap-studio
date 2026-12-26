@@ -121,27 +121,15 @@ object ImageProcessor {
         canvas.drawColor(Color.WHITE)
 
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(130, 140, 165)
+            color = Color.rgb(150, 158, 178)
             style = Paint.Style.STROKE
-            strokeWidth = 2.2f
-            pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+            strokeWidth = 2f
+            pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
         }
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(63, 81, 181)
-            textSize = 24f
-            isFakeBoldText = true
-        }
-        val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(110, 120, 140)
-            textSize = 18f
-        }
-
-        canvas.drawText("DocuSnap Studio • Standard ID Card A4 Sheet (85.6 × 54 mm)", 60f, 58f, titlePaint)
-        canvas.drawText("Print at 100% scale (Actual Size) • Cut along dashed lines", 60f, 88f, notePaint)
 
         val totalW = if (backCropped != null) cardW * 2 + hGap else cardW
         val startX = (pageW - totalW) / 2f
-        val startY = 140f
+        val startY = 80f
 
         for (i in 0 until copies.coerceIn(1, 4)) {
             val y = startY + i * (cardH + vGap)
@@ -205,20 +193,14 @@ object ImageProcessor {
         canvas.drawColor(Color.WHITE)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(160, 170, 190)
+            color = Color.rgb(175, 182, 198)
             style = Paint.Style.STROKE
-            strokeWidth = 2f
+            strokeWidth = 1.6f
         }
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(63, 81, 181)
-            textSize = 22f
-            isFakeBoldText = true
-        }
-        canvas.drawText("DocuSnap Studio • $copies Passport Photos ($sheetType Sheet)", margin, 46f, headerPaint)
 
         val gridW = cols * photoW + (cols - 1) * gap
         val startX = (pageW - gridW) / 2f
-        val startY = 82f
+        val startY = 48f
 
         var placed = 0
         for (r in 0 until rows) {
@@ -357,6 +339,43 @@ object ImageProcessor {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    /** Replace pixels matching targetColor (within tolerance) inside a normalized selection box with white. */
+    fun removeColorInRegion(
+        src: Bitmap,
+        targetColor: Int,
+        tolerance: Int,
+        regionNormalized: RectF
+    ): Bitmap {
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val w = out.width
+        val h = out.height
+        val x0 = (w * regionNormalized.left).toInt().coerceIn(0, w)
+        val y0 = (h * regionNormalized.top).toInt().coerceIn(0, h)
+        val x1 = (w * regionNormalized.right).toInt().coerceIn(x0, w)
+        val y1 = (h * regionNormalized.bottom).toInt().coerceIn(y0, h)
+        val tr = Color.red(targetColor)
+        val tg = Color.green(targetColor)
+        val tb = Color.blue(targetColor)
+        val tolSq = tolerance * tolerance * 3
+
+        val rw = x1 - x0
+        val rh = y1 - y0
+        if (rw <= 0 || rh <= 0) return out
+        val pixels = IntArray(rw * rh)
+        out.getPixels(pixels, 0, rw, x0, y0, rw, rh)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val dr = Color.red(c) - tr
+            val dg = Color.green(c) - tg
+            val db = Color.blue(c) - tb
+            if (dr * dr + dg * dg + db * db <= tolSq) {
+                pixels[i] = Color.WHITE
+            }
+        }
+        out.setPixels(pixels, 0, rw, x0, y0, rw, rh)
+        return out
     }
 
     private fun writeBytes(context: Context, bytes: ByteArray, prefix: String, ext: String, folder: String): File {

@@ -1,36 +1,61 @@
 package com.docusnap.studio.ui.screens.tools
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CallMerge
 import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.docusnap.studio.ui.components.ErrorBanner
 import com.docusnap.studio.ui.components.GlassCard
 import com.docusnap.studio.ui.components.PickerActionButton
@@ -293,14 +318,20 @@ fun PdfSplitScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 11: Compress PDF
+// Tool 11: Compress PDF (Presets + Target KB Slider & Custom Input + Preview)
 @Composable
 fun PdfCompressScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var fileName by remember { mutableStateOf("") }
+    var originalSizeBytes by remember { mutableLongStateOf(0L) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var mode by remember { mutableStateOf("Target KB") } // "Preset" or "Target KB"
     var level by remember { mutableStateOf("Balanced") }
+    var targetKbSlider by remember { mutableFloatStateOf(200f) }
+    var targetKbText by remember { mutableStateOf("200") }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -311,10 +342,24 @@ fun PdfCompressScreen(onBack: () -> Unit) {
             fileName = FileUtils.getDisplayName(context, picked)
             resultFile = null
             error = null
+            scope.launch(Dispatchers.IO) {
+                val bytes = FileUtils.getUriSizeBytes(context, picked)
+                val rendered = PdfProcessor.renderPagePreview(context, picked, 0, scale = 0.9f)
+                withContext(Dispatchers.Main) {
+                    originalSizeBytes = bytes
+                    previewBitmap = rendered?.first
+                    pageCount = rendered?.second ?: 0
+                    val suggested = ((bytes / 1024L) / 2L).coerceIn(50L, 1500L).toInt()
+                    if (bytes > 0) {
+                        targetKbSlider = suggested.toFloat()
+                        targetKbText = suggested.toString()
+                    }
+                }
+            }
         }
     }
 
-    ToolScaffold("Compress PDF", "Reduce PDF file size offline", onBack, processing, "Compressing PDF...") {
+    ToolScaffold("Compress PDF", "Shrink PDF by preset or exact KB slider", onBack, processing, "Compressing PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Pick PDF" else fileName,
@@ -322,27 +367,97 @@ fun PdfCompressScreen(onBack: () -> Unit) {
                 onClick = { picker.launch(arrayOf("application/pdf")) },
                 isPrimary = true
             )
-            Spacer(Modifier.height(12.dp))
-            Text("Compression Preset", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Strong", "Balanced", "High Quality").forEach { opt ->
-                    FilterChip(selected = level == opt, onClick = { level = opt }, label = { Text(opt) })
+            previewBitmap?.let { bmp ->
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "PDF preview",
+                        modifier = Modifier.size(width = 76.dp, height = 100.dp).clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    androidx.compose.foundation.layout.Column {
+                        Text(
+                            text = fileName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 2
+                        )
+                        if (originalSizeBytes > 0) {
+                            Text(
+                                text = "Original: ${FileUtils.formatSize(originalSizeBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (pageCount > 0) {
+                            Text(
+                                text = "$pageCount page(s)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Target KB", "Preset").forEach { m ->
+                    FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m) })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (mode == "Preset") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Strong", "Balanced", "High Quality").forEach { opt ->
+                        FilterChip(selected = level == opt, onClick = { level = opt }, label = { Text(opt) })
+                    }
+                }
+            } else {
+                Text("Target Size: ${targetKbText.ifBlank { "200" }} KB", style = MaterialTheme.typography.titleSmall)
+                Slider(
+                    value = targetKbSlider.coerceIn(30f, 2000f),
+                    onValueChange = {
+                        targetKbSlider = it
+                        targetKbText = it.toInt().toString()
+                    },
+                    valueRange = 30f..2000f
+                )
+                OutlinedTextField(
+                    value = targetKbText,
+                    onValueChange = {
+                        val digits = it.filter { c -> c.isDigit() }
+                        targetKbText = digits
+                        digits.toFloatOrNull()?.let { f -> targetKbSlider = f.coerceIn(30f, 2000f) }
+                    },
+                    label = { Text("Custom Target Size (KB)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = {
                     val target = uri ?: run { error = "Pick a PDF first."; return@Button }
-                    val (q, scale) = when (level) {
-                        "Strong" -> 0.35f to 1.0f
-                        "High Quality" -> 0.78f to 1.6f
-                        else -> 0.55f to 1.25f
-                    }
                     processing = true
                     error = null
                     scope.launch(Dispatchers.IO) {
                         try {
-                            val out = PdfProcessor.compressPdf(context, target, q, scale)
+                            val out = if (mode == "Target KB") {
+                                val kb = targetKbText.toIntOrNull() ?: 200
+                                PdfProcessor.compressPdfToTargetKb(context, target, kb)
+                            } else {
+                                val (q, scale) = when (level) {
+                                    "Strong" -> 0.35f to 1.0f
+                                    "High Quality" -> 0.78f to 1.6f
+                                    else -> 0.55f to 1.25f
+                                }
+                                PdfProcessor.compressPdf(context, target, q, scale)
+                            }
                             withContext(Dispatchers.Main) { resultFile = out }
                         } catch (e: Exception) {
                             withContext(Dispatchers.Main) { error = e.message ?: "Failed to compress PDF" }
@@ -360,7 +475,7 @@ fun PdfCompressScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 12: Image to PDF
+// Tool 12: Image to PDF (with horizontal thumbnail preview strip)
 @Composable
 fun ImageToPdfScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -377,11 +492,41 @@ fun ImageToPdfScreen(onBack: () -> Unit) {
     ToolScaffold("Image to PDF", "Convert one or more photos into A4 PDF", onBack, processing, "Building A4 PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
-                label = if (uris.isEmpty()) "Select Images" else "${uris.size} Images Selected",
+                label = if (uris.isEmpty()) "Select Images" else "${uris.size} Image(s) Selected",
                 icon = Icons.Outlined.PictureAsPdf,
                 onClick = { picker.launch("image/*") },
                 isPrimary = true
             )
+            if (uris.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(uris) { idx, imgUri ->
+                        Box(modifier = Modifier.size(width = 92.dp, height = 114.dp)) {
+                            AsyncImage(
+                                model = imgUri,
+                                contentDescription = "Selected image ${idx + 1}",
+                                modifier = Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            IconButton(
+                                onClick = { uris = uris.toMutableList().also { list -> list.removeAt(idx) } },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(24.dp)
+                                    .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "Remove",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = {
@@ -401,7 +546,7 @@ fun ImageToPdfScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Convert ${uris.size} Images to PDF") }
+            ) { Text("Convert ${uris.size} Image(s) to PDF") }
         }
         error?.let { ErrorBanner(it) }
         resultFile?.let { ResultFileCard(it, label = "A4 PDF Created") }

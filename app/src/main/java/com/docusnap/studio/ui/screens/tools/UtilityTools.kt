@@ -68,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.docusnap.studio.ui.components.ErrorBanner
 import com.docusnap.studio.ui.components.GlassCard
+import com.docusnap.studio.ui.components.InteractiveCropDialog
 import com.docusnap.studio.ui.components.PickerActionButton
 import com.docusnap.studio.ui.components.ResultFileCard
 import com.docusnap.studio.ui.components.ToolScaffold
@@ -239,32 +240,42 @@ fun BatchCompressScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 22: Crop & Rotate Image
+// Tool 22: Crop & Rotate Image (Free Crop, Aspect Ratios, Custom W×H & Angle Straighten)
 @Composable
 fun CropRotateScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var working by remember { mutableStateOf<Bitmap?>(null) }
-    var aspectLabel by remember { mutableStateOf("Original") }
+    var showEditor by remember { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
 
-    val ratios = listOf(
-        "Original" to 0f,
-        "1:1" to 1f,
-        "4:5" to 0.8f,
-        "16:9" to 16f / 9f,
-        "ID Card" to ImageProcessor.ID_CARD_RATIO
-    )
-
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch(Dispatchers.IO) {
-            val bmp = FileUtils.decodeBitmap(context, uri, 1800)
-            withContext(Dispatchers.Main) { working = bmp; resultFile = null }
+            val bmp = FileUtils.decodeBitmap(context, uri, 2048)
+            withContext(Dispatchers.Main) {
+                if (bmp != null) {
+                    working = bmp
+                    showEditor = true
+                    resultFile = null
+                }
+            }
         }
     }
 
-    ToolScaffold("Crop & Rotate", "Preset aspect ratio crop & 90° rotate", onBack, processing) {
+    if (showEditor && working != null) {
+        InteractiveCropDialog(
+            source = working!!,
+            initialRatioLabel = "Free",
+            onDismiss = { showEditor = false },
+            onApply = { edited ->
+                working = edited
+                showEditor = false
+            }
+        )
+    }
+
+    ToolScaffold("Crop & Rotate", "Free crop, aspect ratios & angle straighten", onBack, processing) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton("Pick Image", Icons.Outlined.CropRotate, { picker.launch("image/*") }, isPrimary = true)
             working?.let { bmp ->
@@ -272,38 +283,40 @@ fun CropRotateScreen(onBack: () -> Unit) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Preview",
-                    modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(12.dp)),
+                    modifier = Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Fit
                 )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Dimensions: ${bmp.width} × ${bmp.height} px",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { working = ImageProcessor.rotateBitmap(bmp, 90f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Outlined.RotateRight, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Rotate 90° Right")
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ratios.forEach { (label, _) ->
-                        FilterChip(
-                            selected = aspectLabel == label,
-                            onClick = { aspectLabel = label },
-                            label = { Text(label) }
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showEditor = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.CropRotate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit Crop / Angle")
+                    }
+                    OutlinedButton(
+                        onClick = { working = ImageProcessor.rotateBitmap(bmp, 90f) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.RotateRight, contentDescription = null)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = {
                         processing = true
-                        val ratio = ratios.find { it.first == aspectLabel }?.second ?: 0f
                         scope.launch(Dispatchers.IO) {
-                            val outBmp = if (ratio > 0f) ImageProcessor.cropToAspectRatio(bmp, ratio) else bmp
                             val out = FileUtils.newOutputFile(context, "Cropped", "jpg", "Images")
-                            FileOutputStream(out).use { outBmp.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                            FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
                             withContext(Dispatchers.Main) { resultFile = out; processing = false }
                         }
                     },
@@ -312,7 +325,7 @@ fun CropRotateScreen(onBack: () -> Unit) {
                 ) { Text("Save Edited Image") }
             }
         }
-        resultFile?.let { ResultFileCard(it, label = "Image Saved") }
+        resultFile?.let { ResultFileCard(it, label = "Edited Image Ready") }
     }
 }
 
@@ -407,7 +420,7 @@ fun LiveQrScannerScreen(onBack: () -> Unit) {
         hasCameraPermission = granted
     }
 
-    ToolScaffold("Live QR Scanner", "Instant offline scan via ML Kit", onBack) {
+    ToolScaffold("Live QR Scanner", "Instant camera QR & barcode scanner", onBack) {
         if (!hasCameraPermission) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Camera permission is required for live QR/Barcode scanning.", style = MaterialTheme.typography.bodyMedium)

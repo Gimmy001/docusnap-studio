@@ -172,6 +172,30 @@ object PdfProcessor {
         }
     }
 
+    /** Iteratively compress PDF to get as close as possible under targetKb. */
+    fun compressPdfToTargetKb(context: Context, uri: Uri, targetKb: Int): File {
+        val targetBytes = targetKb.coerceIn(20, 50_000) * 1024L
+        val attempts = listOf(
+            0.80f to 1.5f,
+            0.62f to 1.25f,
+            0.48f to 1.05f,
+            0.35f to 0.9f,
+            0.25f to 0.72f
+        )
+        var bestFile: File? = null
+        for ((q, s) in attempts) {
+            val candidate = compressPdf(context, uri, q, s)
+            if (bestFile != null && bestFile != candidate && bestFile.length() > candidate.length()) {
+                bestFile.delete()
+            }
+            bestFile = candidate
+            if (candidate.length() <= targetBytes) {
+                return candidate
+            }
+        }
+        return bestFile ?: compressPdf(context, uri, 0.30f, 0.8f)
+    }
+
     /** Convert multiple images into an A4 PDF document. */
     fun imagesToPdf(context: Context, uris: List<Uri>, prefix: String = "Images_to_PDF"): File {
         PDDocument().use { doc ->
@@ -509,8 +533,6 @@ object PdfProcessor {
             canvas.drawText("Notes:", 64f, y + 120f, muted)
             canvas.drawText(notes.take(80), 64f, y + 158f, body)
         }
-
-        canvas.drawText("Generated offline by DocuSnap Studio • Zero server uploads", 64f, pageH - 64f, muted)
 
         pdf.finishPage(page)
         val out = FileUtils.newOutputFile(context, "Invoice_${invoiceNo}", "pdf", "Invoices")

@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
@@ -31,14 +29,12 @@ import androidx.compose.ui.unit.dp
 import com.docusnap.studio.BuildConfig
 import com.docusnap.studio.ui.components.GlassCard
 import com.docusnap.studio.ui.components.PrivacyTrustBanner
-import com.docusnap.studio.ui.theme.LocalGlassColors
 
 @Composable
 fun PrivacyInfoScreen(
     isDarkMode: Boolean,
     onToggleDarkMode: () -> Unit
 ) {
-    val glass = LocalGlassColors.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -53,7 +49,7 @@ fun PrivacyInfoScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Zero-upload guarantee, appearance & roadmap",
+                text = "Privacy promise, appearance & app info",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -94,39 +90,23 @@ fun PrivacyInfoScreen(
 
         item {
             PolicyItemCard(
-                icon = Icons.Outlined.CloudOff,
-                title = "Zero Internet Permission",
-                body = "DocuSnap Studio does not even request android.permission.INTERNET. Every PDF edit, ID card print layout, passport photo cutout, compression, and QR scan happens 100% locally on your phone.",
-                tint = glass.privacyAccent
-            )
-        }
-        item {
-            PolicyItemCard(
                 icon = Icons.Outlined.Shield,
-                title = "Safe for Aadhaar, PAN & Bank PDFs",
-                body = "Sensitive ID cards, masked e-Aadhaar PDFs, signatures, and bank statements stay strictly inside your app's private storage until you choose to Share or Delete them.",
+                title = "Your Documents Stay Private",
+                body = "Your ID cards, passport photos, signatures, and PDF documents stay strictly inside your phone. Nothing is ever uploaded to any cloud server or shared with third parties.",
                 tint = MaterialTheme.colorScheme.primary
             )
         }
         item {
             PolicyItemCard(
                 icon = Icons.Outlined.VerifiedUser,
-                title = "100% Free & Open-Source Stack",
-                body = "Powered by Jetpack Compose, Native Android PdfRenderer/PdfDocument, Apache PDFBox Android, ZXing, CameraX, and Google Play Services ML Kit (zero paid APIs, zero watermarks).",
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }
-        item {
-            PolicyItemCard(
-                icon = Icons.Outlined.Layers,
-                title = "Phase 1 → 2 → 3 Super-App Roadmap",
-                body = "• Phase 1 (Live Now): 25 flagship ID Card Print, Passport Photo, Sarkari Form, iLovePDF & Quick Utility tools.\n• Phase 2 (Planned): Jellykit-style Text, Case, JSON, Markdown, Hash & Unit Converters.\n• Phase 3 (Planned): Finance, GST/EMI calculators, Barcode bulk tools & productivity plugins via ToolRegistry.",
+                title = "100% Free & Open-Source",
+                body = "DocuSnap Studio is built with open-source technology under transparent licensing — completely free to use with no hidden watermarks or subscriptions.",
                 tint = MaterialTheme.colorScheme.primary
             )
         }
         item {
             Text(
-                text = "DocuSnap Studio v${BuildConfig.VERSION_NAME} • Built with Kotlin & Jetpack Compose",
+                text = "DocuSnap Studio v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
