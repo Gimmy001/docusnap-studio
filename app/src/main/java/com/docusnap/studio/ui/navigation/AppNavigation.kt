@@ -78,7 +78,6 @@ private data class BottomTab(
 
 private val bottomTabs = listOf(
     BottomTab("tab/home", "Home", Icons.Outlined.GridView),
-    BottomTab("tab/webapp", "WebApp", Icons.Outlined.Apps),
     BottomTab("tab/files", "My Files", Icons.Outlined.FolderCopy),
     BottomTab("tab/privacy", "Privacy", Icons.Outlined.PrivacyTip)
 )
@@ -179,16 +178,6 @@ fun AppNavigation(
                                 scope.launch { prefs.recordToolUsage(tool.id) }
                                 navController.navigate(tool.route) { launchSingleTop = true }
                             }
-                        )
-                    }
-                    composable("tab/webapp") {
-                        com.docusnap.studio.ui.screens.HybridToolScreen(
-                            title = "DocuSnap WebApp",
-                            subtitle = "All Offline Tools",
-                            toolSlug = "",
-                            isDarkMode = isDarkMode,
-                            onBack = goBack,
-                            showNativeHeader = false
                         )
                     }
                     composable("tab/files") { MyFilesScreen() }

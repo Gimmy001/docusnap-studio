@@ -92,9 +92,9 @@ private fun buildBridgeJs(isDarkMode: Boolean): String = """
       if (window.__docusnapBridgeReady) return;
       window.__docusnapBridgeReady = true;
 
-      // Hide web footer & external links so the app feels 100% pure DocuSnap Studio
+      // Hide outer web chrome so every tool opens seamlessly under our native DocuSnap Studio header
       var style = document.createElement('style');
-      style.innerHTML = 'footer, [href*="x.com"], [href*="github.com"], [href*="jellykit"] { display: none !important; }';
+      style.innerHTML = 'header, nav, aside, footer, [href*="x.com"], [href*="github.com"], [href*="jellykit"] { display: none !important; } main, #root > div { padding-top: 8px !important; margin-top: 0 !important; max-width: 100% !important; } body { overflow-x: hidden !important; }';
       document.head.appendChild(style);
 
       // Sync theme mode
