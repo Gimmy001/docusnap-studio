@@ -97,8 +97,8 @@ object ProBgEraserEngine {
         val outPx = IntArray(total)
         original.getPixels(origPx, 0, w, 0, 0, w, h)
 
-        val low = 0.38f
-        val high = 0.58f
+        val low = 0.50f
+        val high = 0.68f
         val span = high - low
 
         for (i in 0 until total) {
@@ -362,9 +362,84 @@ object ProBgEraserEngine {
             }
         }
 
+        // Textured-wall cleanup: when tapping the background with AI Guard ON,
+        // also erase disconnected matching background specks strictly outside the subject mask!
+        if (seedIsBackground && hasMask) {
+            val globalThr = threshold * 1.12f
+            val globalThrSq = globalThr * globalThr
+            for (i in 0 until total) {
+                val px = pixels[i]
+                if (Color.alpha(px) < 8) continue
+                if (subjectMask!![i] >= 0.45f) continue
+                val dr = Color.red(px) - r0
+                val dg = Color.green(px) - g0
+                val db = Color.blue(px) - b0
+                if (dr * dr + dg * dg + db * db <= globalThrSq) {
+                    pixels[i] = 0
+                    erasedCount++
+                }
+            }
+        }
+
         if (erasedCount > 0) {
             working.setPixels(pixels, 0, w, 0, 0, w, h)
         }
         return erasedCount
+    }
+
+    /**
+     * Smooth & Trim/Defringe cutout edges (`level` 1..3):
+     * Contracts outer boundary pixels and gently softens alpha transition to eliminate
+     * leftover wall/halo fringes around hair and light-colored clothing.
+     */
+    fun smoothAndTrimEdges(working: Bitmap, level: Int) {
+        val passes = level.coerceIn(1, 3)
+        val w = working.width
+        val h = working.height
+        if (w <= 2 || h <= 2) return
+        val total = w * h
+        var current = IntArray(total)
+        working.getPixels(current, 0, w, 0, 0, w, h)
+
+        repeat(passes) {
+            val next = current.copyOf()
+            for (y in 1 until h - 1) {
+                val row = y * w
+                for (x in 1 until w - 1) {
+                    val idx = row + x
+                    val px = current[idx]
+                    val a = Color.alpha(px)
+                    if (a == 0) continue
+
+                    val aL = Color.alpha(current[idx - 1])
+                    val aR = Color.alpha(current[idx + 1])
+                    val aU = Color.alpha(current[idx - w])
+                    val aD = Color.alpha(current[idx + w])
+
+                    var zeroCount = 0
+                    if (aL == 0) zeroCount++
+                    if (aR == 0) zeroCount++
+                    if (aU == 0) zeroCount++
+                    if (aD == 0) zeroCount++
+
+                    if (zeroCount >= 3) {
+                        // Remove stray 1px floating dust/spurs
+                        next[idx] = 0
+                    } else if (zeroCount >= 1) {
+                        // Softly trim & defringe halo edge pixel
+                        val factor = if (a < 200) 0.25f else 0.62f
+                        val newA = (a * factor).roundToInt().coerceIn(0, 255)
+                        next[idx] = if (newA <= 18) 0 else Color.argb(
+                            newA,
+                            Color.red(px),
+                            Color.green(px),
+                            Color.blue(px)
+                        )
+                    }
+                }
+            }
+            current = next
+        }
+        working.setPixels(current, 0, w, 0, 0, w, h)
     }
 }

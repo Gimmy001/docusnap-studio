@@ -870,6 +870,47 @@ fun ProBackgroundEraserScreen(
                                     Text("Cutout Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Trim Edge Halo:",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                                listOf(1, 2, 3).forEach { lvl ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF1E293B),
+                                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                                        modifier = Modifier.clickable(enabled = !isProcessing) {
+                                            val cur = workingBitmap ?: return@clickable
+                                            isProcessing = true
+                                            processingLabel = "Trimming edge halo (Level $lvl)..."
+                                            val snap = cur.copy(Bitmap.Config.ARGB_8888, false)
+                                            scope.launch(Dispatchers.Default) {
+                                                pushUndoSnapshotAsync(snap)
+                                                ProBgEraserEngine.smoothAndTrimEdges(cur, lvl)
+                                                withContext(Dispatchers.Main) {
+                                                    renderVersion++
+                                                    lastSavedSuccess = false
+                                                    isProcessing = false
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Smooth $lvl",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         EraserMode.AUTO_COLOR -> {
                             CompactSlider("Tolerance", threshold, 5f..90f, "${threshold.toInt()}") { threshold = it }
