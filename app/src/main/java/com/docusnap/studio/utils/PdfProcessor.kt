@@ -21,6 +21,7 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix
 import java.io.File
@@ -136,76 +137,138 @@ object PdfProcessor {
         }
     }
 
-    /** Compress PDF offline by re-rendering pages as optimized JPEG images inside a fresh PDF. */
-    fun compressPdf(context: Context, uri: Uri, quality: Float = 0.55f, scaleFactor: Float = 1.2f): File {
+    /**
+     * Vector-preserving PDF compression (never converts pages to flat images):
+     * - Keeps all text, fonts, lines, shapes, and vector QR codes 100% sharp & selectable.
+     * - Strips bloated XMP metadata and extra catalog info.
+     * - Re-optimizes only embedded raster images inside pages when beneficial.
+     */
+    fun compressPdf(context: Context, uri: Uri, quality: Float = 0.78f, scaleFactor: Float = 1.2f): File {
         val temp = FileUtils.copyUriToTempFile(context, uri, "pdf")
+        val maxImgDim = when {
+            scaleFactor >= 1.45f -> 2200
+            scaleFactor >= 1.2f -> 1800
+            scaleFactor >= 1.0f -> 1400
+            scaleFactor >= 0.85f -> 1100
+            else -> 850
+        }
+        val jpegQ = quality.coerceIn(0.32f, 0.94f)
         try {
-            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    PDDocument().use { outDoc ->
-                        for (i in 0 until renderer.pageCount) {
-                            renderer.openPage(i).use { page ->
-                                val w = (page.width * scaleFactor).toInt().coerceAtLeast(400)
-                                val h = (page.height * scaleFactor).toInt().coerceAtLeast(400)
-                                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                val canvas = Canvas(bmp)
-                                canvas.drawColor(Color.WHITE)
-                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val out = FileUtils.newOutputFile(context, "Compressed", "pdf", "PDFs")
+            PDDocument.load(temp, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                // Strip heavy optional metadata streams without touching document content
+                try {
+                    doc.documentCatalog.metadata = null
+                    doc.documentInformation?.let { info ->
+                        info.creator = null
+                        info.producer = null
+                        info.keywords = null
+                    }
+                } catch (_: Exception) {}
 
-                                val pdPage = PDPage(PDRectangle(page.width.toFloat(), page.height.toFloat()))
-                                outDoc.addPage(pdPage)
-                                val pdImg = JPEGFactory.createFromImage(outDoc, bmp, quality.coerceIn(0.25f, 0.9f))
-                                PDPageContentStream(outDoc, pdPage).use { cs ->
-                                    cs.drawImage(pdImg, 0f, 0f, pdPage.mediaBox.width, pdPage.mediaBox.height)
-                                }
-                                bmp.recycle()
-                            }
+                val optimizedRefs = HashMap<com.tom_roush.pdfbox.cos.COSBase, PDImageXObject>()
+                for (page in doc.pages) {
+                    val resources = page.resources ?: continue
+                    val names = resources.xObjectNames?.toList().orEmpty()
+                    for (name in names) {
+                        val xObj = try {
+                            resources.getXObject(name)
+                        } catch (_: Exception) {
+                            continue
                         }
-                        val out = FileUtils.newOutputFile(context, "Compressed", "pdf", "PDFs")
-                        outDoc.save(out)
-                        return out
+                        if (xObj !is PDImageXObject) continue
+                        val cosObj = xObj.cosObject
+                        optimizedRefs[cosObj]?.let { cached ->
+                            resources.put(name, cached)
+                            continue
+                        }
+                        val imgW = xObj.width
+                        val imgH = xObj.height
+                        // Skip tiny logos/icons so text, stamps & crisp QR images stay untouched
+                        if (imgW < 200 && imgH < 200) continue
+                        // Skip images with soft transparency masks so transparent signatures stay clean
+                        if (xObj.softMask != null || xObj.mask != null) continue
+
+                        val srcBmp = try {
+                            xObj.image
+                        } catch (_: Exception) {
+                            continue
+                        } ?: continue
+
+                        val largest = maxOf(srcBmp.width, srcBmp.height)
+                        val scaledBmp = if (largest > maxImgDim) {
+                            val ratio = maxImgDim.toFloat() / largest.toFloat()
+                            val nw = (srcBmp.width * ratio).toInt().coerceAtLeast(1)
+                            val nh = (srcBmp.height * ratio).toInt().coerceAtLeast(1)
+                            Bitmap.createScaledBitmap(srcBmp, nw, nh, true).also {
+                                if (it !== srcBmp) srcBmp.recycle()
+                            }
+                        } else {
+                            srcBmp
+                        }
+
+                        val replacement = try {
+                            JPEGFactory.createFromImage(doc, scaledBmp, jpegQ)
+                        } catch (_: Exception) {
+                            scaledBmp.recycle()
+                            continue
+                        }
+                        scaledBmp.recycle()
+                        resources.put(name, replacement)
+                        optimizedRefs[cosObj] = replacement
                     }
                 }
+
+                doc.save(out)
+            }
+            // Never return a bloated file if original was already smaller
+            return if (out.exists() && out.length() > temp.length()) {
+                temp.copyTo(out, overwrite = true)
+                out
+            } else {
+                out
             }
         } finally {
             temp.delete()
         }
     }
 
-    /** Iteratively compress PDF to get as close as possible under targetKb. */
+    /** Iteratively optimize PDF using vector-preserving passes to get close to targetKb without blurring text. */
     fun compressPdfToTargetKb(context: Context, uri: Uri, targetKb: Int): File {
         val targetBytes = targetKb.coerceIn(20, 50_000) * 1024L
         val attempts = listOf(
-            0.80f to 1.5f,
-            0.62f to 1.25f,
-            0.48f to 1.05f,
-            0.35f to 0.9f,
-            0.25f to 0.72f
+            0.92f to 1.5f,
+            0.80f to 1.25f,
+            0.65f to 1.05f,
+            0.50f to 0.9f,
+            0.36f to 0.72f
         )
         var bestFile: File? = null
         for ((q, s) in attempts) {
             val candidate = compressPdf(context, uri, q, s)
-            if (bestFile != null && bestFile != candidate && bestFile.length() > candidate.length()) {
-                bestFile.delete()
+            if (bestFile == null || candidate.length() < bestFile.length()) {
+                bestFile?.delete()
+                bestFile = candidate
+            } else {
+                candidate.delete()
             }
-            bestFile = candidate
-            if (candidate.length() <= targetBytes) {
+            if (candidate.exists() && candidate.length() <= targetBytes) {
                 return candidate
             }
         }
-        return bestFile ?: compressPdf(context, uri, 0.30f, 0.8f)
+        return bestFile ?: compressPdf(context, uri, 0.50f, 0.9f)
     }
 
-    /** Convert multiple images into an A4 PDF document. */
+    /** Convert multiple images into a crisp 300 DPI A4 PDF document. */
     fun imagesToPdf(context: Context, uris: List<Uri>, prefix: String = "Images_to_PDF"): File {
         PDDocument().use { doc ->
             uris.forEach { uri ->
-                val bmp = FileUtils.decodeBitmap(context, uri, maxDim = 1800) ?: return@forEach
+                val bmp = FileUtils.decodeBitmap(context, uri, maxDim = 2480) ?: return@forEach
                 val pageRect = PDRectangle.A4
                 val page = PDPage(pageRect)
                 doc.addPage(page)
 
-                val margin = 24f
+                val margin = 20f
                 val maxW = pageRect.width - margin * 2
                 val maxH = pageRect.height - margin * 2
                 val scale = min(maxW / bmp.width, maxH / bmp.height)
@@ -214,7 +277,7 @@ object PdfProcessor {
                 val x = (pageRect.width - drawW) / 2f
                 val y = (pageRect.height - drawH) / 2f
 
-                val pdImg = JPEGFactory.createFromImage(doc, bmp, 0.85f)
+                val pdImg = JPEGFactory.createFromImage(doc, bmp, 0.94f)
                 PDPageContentStream(doc, page).use { cs ->
                     cs.drawImage(pdImg, x, y, drawW, drawH)
                 }

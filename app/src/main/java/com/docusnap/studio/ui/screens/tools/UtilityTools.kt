@@ -131,7 +131,7 @@ fun FormatConverterScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("Format Converter", "Convert JPG, PNG & WebP easily", onBack, processing) {
+    ToolScaffold("Convert & EXIF Clean", "JPG, PNG, WebP & strip GPS/EXIF", onBack, processing) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (srcBitmap == null) "Pick Image" else "Change Image",
@@ -165,7 +165,13 @@ fun FormatConverterScreen(onBack: () -> Unit) {
                 Text("Quality: ${quality.toInt()}%", style = MaterialTheme.typography.titleSmall)
                 Slider(value = quality, onValueChange = { quality = it }, valueRange = 20f..100f)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "GPS location & camera EXIF metadata are automatically removed on export.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
                     val bmp = srcBitmap ?: return@Button
@@ -177,9 +183,9 @@ fun FormatConverterScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Convert to $format") }
+            ) { Text("Convert & Clean EXIF ($format)") }
         }
-        resultFile?.let { ResultFileCard(it, label = "Converted to $format") }
+        resultFile?.let { ResultFileCard(it, label = "Converted & EXIF Cleaned ($format)") }
     }
 }
 

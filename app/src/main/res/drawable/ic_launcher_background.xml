@@ -1,39 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Deep Royal Indigo Gradient Background (#252A7A -> #3B49DF) -->
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="12"
-                android:startY="12"
-                android:endX="96"
-                android:endY="96"
-                android:type="linear">
-                <item android:offset="0" android:color="#252A7A" />
-                <item android:offset="0.55" android:color="#2E36A5" />
-                <item android:offset="1" android:color="#3B49DF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Soft Electric Cyan Ambient Glow Behind Document -->
-    <path android:pathData="M54,54m-38,0a38,38 0,1 1,76 0a38,38 0,1 1,-76 0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="58"
-                android:centerY="48"
-                android:gradientRadius="38"
-                android:type="radial">
-                <item android:offset="0" android:color="#5506B6D4" />
-                <item android:offset="0.65" android:color="#1A06B6D4" />
-                <item android:offset="1" android:color="#0006B6D4" />
-            </gradient>
-        </aapt:attr>
-    </path>
-</vector>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#012032" />
+</shape>

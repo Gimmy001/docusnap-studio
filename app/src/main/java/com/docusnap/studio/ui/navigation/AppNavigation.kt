@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PrivacyTip
@@ -35,12 +34,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.docusnap.studio.data.PreferencesManager
-import com.docusnap.studio.data.ToolRegistry
 import com.docusnap.studio.ui.components.GlassBackground
 import com.docusnap.studio.ui.screens.HomeScreen
 import com.docusnap.studio.ui.screens.MyFilesScreen
 import com.docusnap.studio.ui.screens.PrivacyInfoScreen
-import com.docusnap.studio.ui.screens.tools.BatchCompressScreen
 import com.docusnap.studio.ui.screens.tools.CropRotateScreen
 import com.docusnap.studio.ui.screens.tools.EAadhaarSlicerScreen
 import com.docusnap.studio.ui.screens.tools.ExifStripperScreen
@@ -97,7 +94,6 @@ fun AppNavigation(
     val glass = LocalGlassColors.current
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
-    // Safe back navigation: never pop the root home destination off the stack (fixes blank screen bug)
     val goBack: () -> Unit = {
         val routeNow = navController.currentBackStackEntry?.destination?.route
         if (routeNow != null && routeNow != "tab/home") {
@@ -111,7 +107,6 @@ fun AppNavigation(
         }
     }
 
-    // Double-back-to-exit guard on Home tab; back returns to Home from other tabs
     BackHandler(enabled = currentRoute == "tab/home") {
         val now = System.currentTimeMillis()
         if (now - lastBackPressTime < 2000L) {
@@ -188,58 +183,39 @@ fun AppNavigation(
                         )
                     }
 
-                    // 1–6: CSC & ID Card Print Studio
-                    composable("tool/id_card_a4") { IdCardA4PrintScreen(onBack = goBack, initialCopies = 1) }
-                    composable("tool/eaadhaar_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-Aadhaar") }
-                    composable("tool/epan_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-PAN") }
-                    composable("tool/evoter_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-Voter") }
-                    composable("tool/xerox_cleaner") { XeroxCleanerScreen(onBack = goBack) }
-                    composable("tool/multi_card_a4") { IdCardA4PrintScreen(onBack = goBack, initialCopies = 4) }
-
-                    // 7–11: Passport Photo & Sarkari Form Studio
-                    composable("tool/passport_photo") { PassportPhotoScreen(onBack = goBack) }
-                    composable("tool/sarkari_combiner") { SarkariCombinerScreen(onBack = goBack) }
-                    composable("tool/photo_dop") { PhotoNameDopScreen(onBack = goBack) }
-                    composable("tool/kb_resizer") { KbResizerScreen(onBack = goBack) }
-                    composable("tool/pdf_sign") { PdfSignScreen(onBack = goBack) }
-
-                    // 12–24: Complete PDF Master Suite
+                    // Category 1 — Complete PDF Suite (12 Tools)
                     composable("tool/pdf_unlock") { PdfUnlockScreen(onBack = goBack) }
                     composable("tool/pdf_lock") { PdfLockScreen(onBack = goBack) }
-                    composable("tool/pdf_merge") { PdfMergeScreen(onBack = goBack) }
-                    composable("tool/pdf_split") { PdfSplitScreen(onBack = goBack) }
                     composable("tool/pdf_compress") { PdfCompressScreen(onBack = goBack) }
                     composable("tool/img_to_pdf") { ImageToPdfScreen(onBack = goBack) }
                     composable("tool/pdf_to_img") { PdfToImagesScreen(onBack = goBack) }
-                    composable("tool/pdf_rotate") { PdfRotateReorderScreen(onBack = goBack, screenTitle = "Rotate PDF Pages", defaultRotation = 90) }
-                    composable("tool/pdf_reorder") { PdfRotateReorderScreen(onBack = goBack, screenTitle = "Reorder / Delete Pages", defaultRotation = 0) }
-                    composable("tool/pdf_page_numbers") { PdfWatermarkScreen(onBack = goBack, screenTitle = "Add Page Numbers", defaultWatermark = "", defaultAddPageNumbers = true) }
-                    composable("tool/pdf_watermark") { PdfWatermarkScreen(onBack = goBack, screenTitle = "Text Watermark", defaultWatermark = "CONFIDENTIAL", defaultAddPageNumbers = false) }
+                    composable("tool/pdf_merge") { PdfMergeScreen(onBack = goBack) }
+                    composable("tool/pdf_split") { PdfSplitScreen(onBack = goBack) }
+                    composable("tool/pdf_sign") { PdfSignScreen(onBack = goBack) }
                     composable("tool/pdf_redact") { PdfRedactScreen(onBack = goBack) }
+                    composable("tool/pdf_rotate_reorder") { PdfRotateReorderScreen(onBack = goBack, screenTitle = "Rotate & Reorder PDF", defaultRotation = 0) }
+                    composable("tool/pdf_watermark") { PdfWatermarkScreen(onBack = goBack, screenTitle = "Page No. & Watermark", defaultWatermark = "", defaultAddPageNumbers = true) }
                     composable("tool/pdf_reader") { PdfReaderScreen(onBack = goBack) }
 
-                    // 25–30: Smart Image & Quick Daily Utilities
-                    composable("tool/img_converter") { FormatConverterScreen(onBack = goBack) }
-                    composable("tool/batch_compress") { BatchCompressScreen(onBack = goBack) }
-                    composable("tool/exif_stripper") { ExifStripperScreen(onBack = goBack) }
+                    // Category 2 — CSC & Print Studio (6 Tools)
+                    composable("tool/id_card_a4") { IdCardA4PrintScreen(onBack = goBack, initialCopies = 1) }
+                    composable("tool/eaadhaar_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-Aadhaar") }
+                    composable("tool/epan_evoter_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-PAN") }
+                    composable("tool/multi_card_a4") { IdCardA4PrintScreen(onBack = goBack, initialCopies = 4) }
+                    composable("tool/xerox_cleaner") { XeroxCleanerScreen(onBack = goBack) }
+                    composable("tool/receipt_maker") { InvoiceMakerScreen(onBack = goBack) }
+
+                    // Category 3 — Student, Form & Photo Studio (7 Tools)
+                    composable("tool/passport_photo") { PassportPhotoScreen(onBack = goBack) }
+                    composable("tool/sarkari_combiner") { SarkariCombinerScreen(onBack = goBack) }
+                    composable("tool/kb_resizer") { KbResizerScreen(onBack = goBack) }
+                    composable("tool/photo_dop") { PhotoNameDopScreen(onBack = goBack) }
                     composable("tool/crop_rotate") { CropRotateScreen(onBack = goBack) }
+                    composable("tool/img_converter") { FormatConverterScreen(onBack = goBack) }
+                    composable("tool/exif_stripper") { ExifStripperScreen(onBack = goBack) }
                     composable("tool/qr_studio") { QrStudioScreen(onBack = goBack) }
                     composable("tool/qr_generator") { QrGeneratorScreen(onBack = goBack) }
                     composable("tool/qr_scanner") { LiveQrScannerScreen(onBack = goBack) }
-                    composable("tool/receipt_maker") { InvoiceMakerScreen(onBack = goBack) }
-
-                    // Phases 2–4: 95 Bundled Offline Hybrid Utility Tools
-                    composable("hybrid/{slug}") { backStackEntry ->
-                        val slug = backStackEntry.arguments?.getString("slug").orEmpty()
-                        val item = ToolRegistry.findById("h_$slug")
-                        com.docusnap.studio.ui.screens.HybridToolScreen(
-                            title = item?.title ?: "DocuSnap Tool",
-                            subtitle = item?.subtitle ?: "100% Offline Utility",
-                            toolSlug = slug,
-                            isDarkMode = isDarkMode,
-                            onBack = goBack
-                        )
-                    }
                 }
             }
         }

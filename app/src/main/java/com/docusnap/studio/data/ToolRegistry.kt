@@ -9,16 +9,11 @@ import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.CropRotate
-import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.FaceRetouchingNatural
 import androidx.compose.material.icons.outlined.FilterNone
-import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.HideImage
-import androidx.compose.material.icons.outlined.HowToVote
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.LayersClear
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MenuBook
@@ -37,8 +32,6 @@ import com.docusnap.studio.ui.theme.AccentGreen
 import com.docusnap.studio.ui.theme.AccentIdPrint
 import com.docusnap.studio.ui.theme.AccentPdfSuite
 import com.docusnap.studio.ui.theme.AccentPhotoForm
-import com.docusnap.studio.ui.theme.AccentTeal
-import com.docusnap.studio.ui.theme.AccentUtilities
 
 enum class ToolCategory(
     val id: String,
@@ -46,34 +39,25 @@ enum class ToolCategory(
     val shortSubtitle: String,
     val accent: Color
 ) {
-    ID_PRINT(
-        id = "id_print",
-        title = "CSC & ID Print",
+    PDF_SUITE(
+        id = "pdf_suite",
+        title = "Complete PDF Suite",
+        shortSubtitle = "Unlock, compress, merge & sign",
+        accent = AccentPdfSuite
+    ),
+    CSC_PRINT(
+        id = "csc_print",
+        title = "CSC & Print Studio",
         shortSubtitle = "Aadhaar, PAN, Voter to A4",
         accent = AccentIdPrint
     ),
     PHOTO_FORM(
         id = "photo_form",
-        title = "Passport & Form",
-        shortSubtitle = "Auto BG, DOP & sign KB",
+        title = "Student, Form & Photo Studio",
+        shortSubtitle = "Passport, DOP, KB & QR",
         accent = AccentPhotoForm
-    ),
-    PDF_SUITE(
-        id = "pdf_suite",
-        title = "PDF Master Suite",
-        shortSubtitle = "Unlock, merge, compress",
-        accent = AccentPdfSuite
-    ),
-    UTILITIES(
-        id = "utilities",
-        title = "Image & Utilities",
-        shortSubtitle = "Convert, QR & invoice",
-        accent = AccentUtilities
     )
 }
-
-/** Scalable 4-Phase × 30-Tool architecture (120+ tools total; future phases plug in cleanly). */
-enum class ToolPhase { PHASE_1, PHASE_2, PHASE_3, PHASE_4 }
 
 data class ToolItem(
     val id: String,
@@ -82,141 +66,22 @@ data class ToolItem(
     val category: ToolCategory,
     val icon: ImageVector,
     val route: String,
-    val phase: ToolPhase = ToolPhase.PHASE_1,
     val keywords: List<String> = emptyList(),
     val badge: String? = null,
     val iconColor: Color = category.accent
 )
 
 /**
- * Scalable data-driven ToolRegistry powering all 30 Phase 1 flagship tools
- * and ready to accept Phases 2, 3, and 4 without refactoring.
+ * Focused 25-tool registry for DocuSnap Studio — 100% native, offline, and high quality.
  */
 object ToolRegistry {
 
-    val phase1Tools: List<ToolItem> = listOf(
-        // 1–6: CSC & ID Card Print Studio (300 DPI)
-        ToolItem(
-            id = "id_card_a4",
-            title = "ID Card A4 Print",
-            subtitle = "Front & Back 85.6×54mm A4",
-            category = ToolCategory.ID_PRINT,
-            icon = Icons.Outlined.Badge,
-            route = "tool/id_card_a4",
-            keywords = listOf("aadhaar", "pan", "voter", "driving", "card", "print", "a4", "id"),
-            badge = "300 DPI",
-            iconColor = Color(0xFF2B3481)
-        ),
-        ToolItem(
-            id = "eaadhaar_slicer",
-            title = "e-Aadhaar Slicer",
-            subtitle = "Auto-snap bottom front/back",
-            category = ToolCategory.ID_PRINT,
-            icon = Icons.Outlined.ContentCut,
-            route = "tool/eaadhaar_slicer",
-            keywords = listOf("eaadhaar", "aadhaar", "slice", "crop", "cut", "pdf", "card"),
-            iconColor = Color(0xFF06B6D4)
-        ),
-        ToolItem(
-            id = "epan_slicer",
-            title = "e-PAN Slicer",
-            subtitle = "Crop e-PAN card at 300 DPI",
-            category = ToolCategory.ID_PRINT,
-            icon = Icons.Outlined.CreditCard,
-            route = "tool/epan_slicer",
-            keywords = listOf("epan", "pan", "card", "slice", "nsdl", "uti", "pdf"),
-            iconColor = Color(0xFF0284C7)
-        ),
-        ToolItem(
-            id = "evoter_slicer",
-            title = "e-Voter Slicer",
-            subtitle = "Auto-snap upper e-EPIC card",
-            category = ToolCategory.ID_PRINT,
-            icon = Icons.Outlined.HowToVote,
-            route = "tool/evoter_slicer",
-            keywords = listOf("evoter", "voter", "epic", "election", "card", "slice", "pdf"),
-            iconColor = Color(0xFF0D9488)
-        ),
-        ToolItem(
-            id = "xerox_cleaner",
-            title = "Xerox B&W Cleaner",
-            subtitle = "Restore faded docs & erase",
-            category = ToolCategory.ID_PRINT,
-            icon = Icons.Outlined.AutoFixHigh,
-            route = "tool/xerox_cleaner",
-            keywords = listOf("xerox", "scan", "clean", "bw", "black", "white", "contrast", "eraser"),
-            iconColor = Color(0xFF475569)
-        ),
-        ToolItem(
-            id = "multi_card_a4",
-            title = "Multi-Card A4 Sheet",
-            subtitle = "1 to 4 ID copies on A4",
-            category = ToolCategory.ID_PRINT,
-            icon = Icons.Outlined.GridView,
-            route = "tool/multi_card_a4",
-            keywords = listOf("multi", "copies", "4", "sheet", "a4", "print", "id", "card"),
-            iconColor = Color(0xFF3B49DF)
-        ),
-
-        // 7–11: Passport Photo & Sarkari Form Studio
-        ToolItem(
-            id = "passport_photo",
-            title = "Passport Photo + BG",
-            subtitle = "Auto BG & 6/row A4 grid",
-            category = ToolCategory.PHOTO_FORM,
-            icon = Icons.Outlined.FaceRetouchingNatural,
-            route = "tool/passport_photo",
-            keywords = listOf("passport", "photo", "background", "bg", "remove", "blue", "white", "red", "stamp"),
-            badge = "Studio",
-            iconColor = Color(0xFFF43F5E)
-        ),
-        ToolItem(
-            id = "sarkari_combiner",
-            title = "Photo + Sign Joiner",
-            subtitle = "Sarkari 20KB–50KB export",
-            category = ToolCategory.PHOTO_FORM,
-            icon = Icons.Outlined.FilterNone,
-            route = "tool/sarkari_combiner",
-            keywords = listOf("sarkari", "ssc", "upsc", "form", "signature", "photo", "combine", "merge", "20kb", "50kb"),
-            iconColor = Color(0xFF10B981)
-        ),
-        ToolItem(
-            id = "photo_dop",
-            title = "Photo + Name & DOP",
-            subtitle = "Add exam name & date strip",
-            category = ToolCategory.PHOTO_FORM,
-            icon = Icons.Outlined.PersonPin,
-            route = "tool/photo_dop",
-            keywords = listOf("name", "date", "dop", "photo", "ssc", "upsc", "railway", "exam", "form"),
-            badge = "New",
-            iconColor = Color(0xFFEC4899)
-        ),
-        ToolItem(
-            id = "kb_resizer",
-            title = "Exact KB Resizer",
-            subtitle = "Resize to 20/50/100 KB or MB",
-            category = ToolCategory.PHOTO_FORM,
-            icon = Icons.Outlined.PhotoSizeSelectLarge,
-            route = "tool/kb_resizer",
-            keywords = listOf("kb", "mb", "resize", "size", "compress", "target", "20kb", "50kb", "100kb"),
-            iconColor = Color(0xFF06B6D4)
-        ),
-        ToolItem(
-            id = "pdf_sign",
-            title = "E-Signature Studio",
-            subtitle = "9:16 pad & PDF transform",
-            category = ToolCategory.PHOTO_FORM,
-            icon = Icons.Outlined.Draw,
-            route = "tool/pdf_sign",
-            keywords = listOf("sign", "signature", "esign", "stamp", "draw", "pdf", "pad"),
-            iconColor = Color(0xFF2563EB)
-        ),
-
-        // 12–24: Complete PDF Master Suite
+    val coreTools: List<ToolItem> = listOf(
+        // Category 1 — Complete PDF Suite (12 Tools)
         ToolItem(
             id = "pdf_unlock",
             title = "Unlock PDF",
-            subtitle = "Remove e-Aadhaar password",
+            subtitle = "Remove e-Aadhaar/Bank password",
             category = ToolCategory.PDF_SUITE,
             icon = Icons.Outlined.LockOpen,
             route = "tool/pdf_unlock",
@@ -235,33 +100,14 @@ object ToolRegistry {
             iconColor = Color(0xFFD97706)
         ),
         ToolItem(
-            id = "pdf_merge",
-            title = "Merge PDFs",
-            subtitle = "Combine & reorder PDFs",
-            category = ToolCategory.PDF_SUITE,
-            icon = Icons.Outlined.CallMerge,
-            route = "tool/pdf_merge",
-            keywords = listOf("merge", "combine", "join", "pdf"),
-            iconColor = Color(0xFFEA580C)
-        ),
-        ToolItem(
-            id = "pdf_split",
-            title = "Split / Extract PDF",
-            subtitle = "Extract selected pages",
-            category = ToolCategory.PDF_SUITE,
-            icon = Icons.Outlined.CallSplit,
-            route = "tool/pdf_split",
-            keywords = listOf("split", "extract", "pages", "range", "pdf"),
-            iconColor = Color(0xFFF97316)
-        ),
-        ToolItem(
             id = "pdf_compress",
             title = "Compress PDF",
-            subtitle = "Shrink with target KB slider",
+            subtitle = "Shrink size, keep text sharp",
             category = ToolCategory.PDF_SUITE,
             icon = Icons.Outlined.Compress,
             route = "tool/pdf_compress",
             keywords = listOf("compress", "shrink", "reduce", "size", "kb", "pdf"),
+            badge = "HD",
             iconColor = Color(0xFFEF4444)
         ),
         ToolItem(
@@ -285,44 +131,35 @@ object ToolRegistry {
             iconColor = Color(0xFFE11D48)
         ),
         ToolItem(
-            id = "pdf_rotate",
-            title = "Rotate PDF Pages",
-            subtitle = "Turn pages 90°, 180°, 270°",
+            id = "pdf_merge",
+            title = "Merge PDFs",
+            subtitle = "Combine & reorder PDFs",
             category = ToolCategory.PDF_SUITE,
-            icon = Icons.Outlined.RotateRight,
-            route = "tool/pdf_rotate",
-            keywords = listOf("rotate", "turn", "orientation", "pages", "pdf"),
-            iconColor = Color(0xFFB45309)
+            icon = Icons.Outlined.CallMerge,
+            route = "tool/pdf_merge",
+            keywords = listOf("merge", "combine", "join", "pdf"),
+            iconColor = Color(0xFFEA580C)
         ),
         ToolItem(
-            id = "pdf_reorder",
-            title = "Reorder / Delete Pages",
-            subtitle = "Arrange or drop PDF pages",
+            id = "pdf_split",
+            title = "Split / Extract PDF",
+            subtitle = "Extract selected pages",
             category = ToolCategory.PDF_SUITE,
-            icon = Icons.Outlined.DeleteSweep,
-            route = "tool/pdf_reorder",
-            keywords = listOf("reorder", "delete", "remove", "sort", "order", "pages", "pdf"),
-            iconColor = Color(0xFFC2410C)
+            icon = Icons.Outlined.CallSplit,
+            route = "tool/pdf_split",
+            keywords = listOf("split", "extract", "pages", "range", "pdf"),
+            iconColor = Color(0xFFF97316)
         ),
         ToolItem(
-            id = "pdf_page_numbers",
-            title = "Add Page Numbers",
-            subtitle = "Number every PDF page",
+            id = "pdf_sign",
+            title = "Sign PDF",
+            subtitle = "1:1 pad, drag, resize & rotate",
             category = ToolCategory.PDF_SUITE,
-            icon = Icons.Outlined.FormatListNumbered,
-            route = "tool/pdf_page_numbers",
-            keywords = listOf("page", "number", "numbering", "footer", "pdf"),
-            iconColor = Color(0xFF0284C7)
-        ),
-        ToolItem(
-            id = "pdf_watermark",
-            title = "Text Watermark",
-            subtitle = "Stamp diagonal text mark",
-            category = ToolCategory.PDF_SUITE,
-            icon = Icons.Outlined.TextFields,
-            route = "tool/pdf_watermark",
-            keywords = listOf("watermark", "stamp", "text", "confidential", "pdf"),
-            iconColor = Color(0xFF6366F1)
+            icon = Icons.Outlined.Draw,
+            route = "tool/pdf_sign",
+            keywords = listOf("sign", "signature", "esign", "stamp", "draw", "pdf", "pad"),
+            badge = "Studio",
+            iconColor = Color(0xFF2563EB)
         ),
         ToolItem(
             id = "pdf_redact",
@@ -335,9 +172,29 @@ object ToolRegistry {
             iconColor = Color(0xFF334155)
         ),
         ToolItem(
+            id = "pdf_rotate_reorder",
+            title = "Rotate & Reorder PDF",
+            subtitle = "Rotate, sort or delete pages",
+            category = ToolCategory.PDF_SUITE,
+            icon = Icons.Outlined.RotateRight,
+            route = "tool/pdf_rotate_reorder",
+            keywords = listOf("rotate", "reorder", "delete", "remove", "sort", "pages", "pdf"),
+            iconColor = Color(0xFFB45309)
+        ),
+        ToolItem(
+            id = "pdf_watermark",
+            title = "Page No. & Watermark",
+            subtitle = "Number pages & text mark",
+            category = ToolCategory.PDF_SUITE,
+            icon = Icons.Outlined.TextFields,
+            route = "tool/pdf_watermark",
+            keywords = listOf("watermark", "stamp", "text", "page", "number", "confidential", "pdf"),
+            iconColor = Color(0xFF6366F1)
+        ),
+        ToolItem(
             id = "pdf_reader",
             title = "Fast PDF Reader",
-            subtitle = "Open & flip PDF pages",
+            subtitle = "Open, zoom & flip PDF pages",
             category = ToolCategory.PDF_SUITE,
             icon = Icons.Outlined.MenuBook,
             route = "tool/pdf_reader",
@@ -345,86 +202,156 @@ object ToolRegistry {
             iconColor = Color(0xFF2B3481)
         ),
 
-        // 25–30: Smart Image & Quick Daily Utilities
+        // Category 2 — CSC & Print Studio (6 Tools)
         ToolItem(
-            id = "img_converter",
-            title = "Format Converter",
-            subtitle = "Convert JPG, PNG & WebP",
-            category = ToolCategory.UTILITIES,
-            icon = Icons.Outlined.Transform,
-            route = "tool/img_converter",
-            keywords = listOf("convert", "jpg", "png", "webp", "format", "image"),
-            iconColor = Color(0xFF9333EA)
+            id = "id_card_a4",
+            title = "ID Card A4 Print",
+            subtitle = "Front & Back 85.6×54mm A4",
+            category = ToolCategory.CSC_PRINT,
+            icon = Icons.Outlined.Badge,
+            route = "tool/id_card_a4",
+            keywords = listOf("aadhaar", "pan", "voter", "driving", "card", "print", "a4", "id"),
+            badge = "300 DPI",
+            iconColor = Color(0xFF2B3481)
         ),
         ToolItem(
-            id = "batch_compress",
-            title = "Batch Compressor",
-            subtitle = "Shrink multiple photos fast",
-            category = ToolCategory.UTILITIES,
-            icon = Icons.Outlined.HideImage,
-            route = "tool/batch_compress",
-            keywords = listOf("batch", "bulk", "compress", "multiple", "images", "shrink"),
-            iconColor = Color(0xFF7C3AED)
+            id = "eaadhaar_slicer",
+            title = "e-Aadhaar Slicer",
+            subtitle = "Auto-snap bottom front/back",
+            category = ToolCategory.CSC_PRINT,
+            icon = Icons.Outlined.ContentCut,
+            route = "tool/eaadhaar_slicer",
+            keywords = listOf("eaadhaar", "aadhaar", "slice", "crop", "cut", "pdf", "card"),
+            badge = "300 DPI",
+            iconColor = Color(0xFF06B6D4)
         ),
         ToolItem(
-            id = "exif_stripper",
-            title = "EXIF Stripper",
-            subtitle = "Remove GPS & camera info",
-            category = ToolCategory.UTILITIES,
-            icon = Icons.Outlined.LayersClear,
-            route = "tool/exif_stripper",
-            keywords = listOf("exif", "metadata", "gps", "location", "strip", "privacy"),
-            iconColor = Color(0xFF4F46E5)
+            id = "epan_evoter_slicer",
+            title = "e-PAN & e-Voter Slicer",
+            subtitle = "Auto-snap PAN & e-EPIC cards",
+            category = ToolCategory.CSC_PRINT,
+            icon = Icons.Outlined.CreditCard,
+            route = "tool/epan_evoter_slicer",
+            keywords = listOf("epan", "pan", "evoter", "voter", "epic", "election", "card", "slice"),
+            badge = "300 DPI",
+            iconColor = Color(0xFF0284C7)
+        ),
+        ToolItem(
+            id = "multi_card_a4",
+            title = "Multi-Card A4 Sheet",
+            subtitle = "1 to 4 ID copies on A4",
+            category = ToolCategory.CSC_PRINT,
+            icon = Icons.Outlined.GridView,
+            route = "tool/multi_card_a4",
+            keywords = listOf("multi", "copies", "4", "sheet", "a4", "print", "id", "card"),
+            iconColor = Color(0xFF3B49DF)
+        ),
+        ToolItem(
+            id = "xerox_cleaner",
+            title = "Xerox B&W Cleaner",
+            subtitle = "Restore faded docs & erase",
+            category = ToolCategory.CSC_PRINT,
+            icon = Icons.Outlined.AutoFixHigh,
+            route = "tool/xerox_cleaner",
+            keywords = listOf("xerox", "scan", "clean", "bw", "black", "white", "contrast", "eraser"),
+            iconColor = Color(0xFF475569)
+        ),
+        ToolItem(
+            id = "receipt_maker",
+            title = "Bill / Receipt Maker",
+            subtitle = "Build clean A4 bill PDFs",
+            category = ToolCategory.CSC_PRINT,
+            icon = Icons.Outlined.ReceiptLong,
+            route = "tool/receipt_maker",
+            keywords = listOf("invoice", "receipt", "bill", "cash", "gst", "maker", "pdf", "shop"),
+            iconColor = AccentGreen
+        ),
+
+        // Category 3 — Student, Form & Photo Studio (7 Tools)
+        ToolItem(
+            id = "passport_photo",
+            title = "Passport Photo + BG",
+            subtitle = "Auto BG & 6/row A4 grid",
+            category = ToolCategory.PHOTO_FORM,
+            icon = Icons.Outlined.FaceRetouchingNatural,
+            route = "tool/passport_photo",
+            keywords = listOf("passport", "photo", "background", "bg", "remove", "blue", "white", "red", "stamp"),
+            badge = "Studio",
+            iconColor = Color(0xFFF43F5E)
+        ),
+        ToolItem(
+            id = "sarkari_combiner",
+            title = "Photo + Sign Joiner",
+            subtitle = "Sarkari 20KB–50KB export",
+            category = ToolCategory.PHOTO_FORM,
+            icon = Icons.Outlined.FilterNone,
+            route = "tool/sarkari_combiner",
+            keywords = listOf("sarkari", "ssc", "upsc", "form", "signature", "photo", "combine", "merge", "20kb", "50kb"),
+            iconColor = Color(0xFF10B981)
+        ),
+        ToolItem(
+            id = "kb_resizer",
+            title = "Exact KB Resizer",
+            subtitle = "Resize to 20/50/100 KB or MB",
+            category = ToolCategory.PHOTO_FORM,
+            icon = Icons.Outlined.PhotoSizeSelectLarge,
+            route = "tool/kb_resizer",
+            keywords = listOf("kb", "mb", "resize", "size", "compress", "target", "20kb", "50kb", "100kb"),
+            iconColor = Color(0xFF06B6D4)
+        ),
+        ToolItem(
+            id = "photo_dop",
+            title = "Photo + Name & DOP",
+            subtitle = "Add exam name & date strip",
+            category = ToolCategory.PHOTO_FORM,
+            icon = Icons.Outlined.PersonPin,
+            route = "tool/photo_dop",
+            keywords = listOf("name", "date", "dop", "photo", "ssc", "upsc", "railway", "exam", "form"),
+            iconColor = Color(0xFFEC4899)
         ),
         ToolItem(
             id = "crop_rotate",
             title = "Free Crop & Rotate",
-            subtitle = "Pinch zoom, ratios & tone",
-            category = ToolCategory.UTILITIES,
+            subtitle = "Pinch zoom, flip & ratios",
+            category = ToolCategory.PHOTO_FORM,
             icon = Icons.Outlined.CropRotate,
             route = "tool/crop_rotate",
             keywords = listOf("crop", "rotate", "flip", "aspect", "ratio", "image", "photo"),
-            iconColor = Color(0xFF06B6D4)
+            iconColor = Color(0xFF0EA5E9)
+        ),
+        ToolItem(
+            id = "img_converter",
+            title = "Convert & EXIF Clean",
+            subtitle = "JPG, PNG, WebP & strip GPS",
+            category = ToolCategory.PHOTO_FORM,
+            icon = Icons.Outlined.Transform,
+            route = "tool/img_converter",
+            keywords = listOf("convert", "jpg", "png", "webp", "format", "exif", "metadata", "gps", "strip", "clean"),
+            iconColor = Color(0xFF9333EA)
         ),
         ToolItem(
             id = "qr_studio",
-            title = "QR & Barcode Studio",
-            subtitle = "Generate & scan live codes",
-            category = ToolCategory.UTILITIES,
+            title = "QR Code Studio",
+            subtitle = "Generate & live camera scan",
+            category = ToolCategory.PHOTO_FORM,
             icon = Icons.Outlined.QrCode2,
             route = "tool/qr_studio",
             keywords = listOf("qr", "barcode", "code128", "ean", "generate", "scan", "scanner", "upi"),
             iconColor = Color(0xFF8B5CF6)
-        ),
-        ToolItem(
-            id = "receipt_maker",
-            title = "GST Invoice / Receipt",
-            subtitle = "Build clean A4 bill PDFs",
-            category = ToolCategory.UTILITIES,
-            icon = Icons.Outlined.ReceiptLong,
-            route = "tool/receipt_maker",
-            keywords = listOf("invoice", "receipt", "bill", "gst", "maker", "pdf", "shop"),
-            iconColor = AccentGreen
         )
     )
 
-    private val extraRegisteredTools = mutableListOf<ToolItem>()
-
-    fun registerPluginTools(tools: List<ToolItem>) {
-        extraRegisteredTools.addAll(tools)
-    }
-
-    fun allTools(): List<ToolItem> = phase1Tools + HybridToolsData.allHybridTools + extraRegisteredTools
+    fun allTools(): List<ToolItem> = coreTools
 
     fun toolsByCategory(category: ToolCategory): List<ToolItem> =
-        allTools().filter { it.category == category }
+        coreTools.filter { it.category == category }
 
-    fun findById(id: String): ToolItem? = allTools().find { it.id == id }
+    fun findById(id: String): ToolItem? = coreTools.find { it.id == id }
 
     fun search(query: String): List<ToolItem> {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) return allTools()
-        return allTools().filter { item ->
+        if (q.isEmpty()) return coreTools
+        return coreTools.filter { item ->
             item.title.lowercase().contains(q) ||
                 item.subtitle.lowercase().contains(q) ||
                 item.category.title.lowercase().contains(q) ||
@@ -433,11 +360,11 @@ object ToolRegistry {
     }
 
     val defaultFrequentIds = listOf(
+        "id_card_a4",
         "eaadhaar_slicer",
         "passport_photo",
         "pdf_compress",
         "pdf_sign",
-        "kb_resizer",
         "pdf_unlock"
     )
 }

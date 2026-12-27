@@ -114,8 +114,5 @@ dependencies {
     // Image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // Secure offline WebViewAssetLoader for bundled utility engines
-    implementation("androidx.webkit:webkit:1.12.0")
-
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

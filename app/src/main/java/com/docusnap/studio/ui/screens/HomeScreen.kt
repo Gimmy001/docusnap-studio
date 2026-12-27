@@ -175,7 +175,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            "Search 120+ tools...",
+                            "Search 25 tools...",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -298,39 +298,7 @@ fun HomeScreen(
                 }
             }
 
-            // "All Categories" 2-column Elevated White Rounded Cards matching reference mockup
-            item {
-                Text(
-                    text = "All Categories",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            val featuredRows = featuredShortcuts.chunked(2)
-            items(featuredRows.size, key = { "featured_row_$it" }) { idx ->
-                val pair = featuredRows[idx]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    pair.forEach { card ->
-                        MockupToolCard(
-                            title = card.title,
-                            subtitle = card.subtitle,
-                            icon = card.icon,
-                            iconBg = card.iconBg,
-                            badge = null,
-                            onClick = {
-                                ToolRegistry.findById(card.toolId)?.let(onToolClick)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-
-            // All 30 Flagship Tools grouped cleanly under 4 categories
+            // All 25 Core Tools grouped cleanly under 3 categories
             ToolCategory.entries.forEach { category ->
                 val catTools = ToolRegistry.toolsByCategory(category)
                 item(key = "cat_header_${category.id}") {
