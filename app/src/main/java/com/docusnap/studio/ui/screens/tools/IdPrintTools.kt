@@ -13,6 +13,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -478,13 +480,28 @@ fun EAadhaarSlicerScreen(
         }
 
         fullPage?.let { page ->
+            var slicerZoom by remember(page) { mutableFloatStateOf(1f) }
+            var slicerPanX by remember(page) { mutableFloatStateOf(0f) }
+            var slicerPanY by remember(page) { mutableFloatStateOf(0f) }
             val aspect = (page.width.toFloat() / page.height.toFloat()).coerceIn(0.55f, 1.8f)
             val targetPairRatio = if (splitFrontBack) ImageProcessor.ID_CARD_RATIO * 2f else ImageProcessor.ID_CARD_RATIO
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("2. Drag Corners / Edges Over Card", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("2. Drag Corners Over Card", style = MaterialTheme.typography.titleMedium)
+                    if (slicerZoom > 1.05f) {
+                        OutlinedButton(
+                            onClick = { slicerZoom = 1f; slicerPanX = 0f; slicerPanY = 0f },
+                            shape = RoundedCornerShape(8.dp)
+                        ) { Text("Reset ${String.format("%.1f", slicerZoom)}×") }
+                    }
+                }
                 Text(
-                    if (cardPreset == "e-Voter") "Auto-snapped to upper-half e-EPIC cards (instructions excluded)."
-                    else "Touch & drag any thick corner, edge, or inside the green box to fine-tune.",
+                    if (cardPreset == "e-Voter") "Auto-snapped to upper-half e-EPIC cards • Pinch 2 fingers to zoom."
+                    else "Pinch 2 fingers to zoom in • Drag thick green corners to align.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -492,12 +509,34 @@ fun EAadhaarSlicerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(350.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF141824)),
+                        .background(Color(0xFF141824))
+                        .pointerInput(page) {
+                            detectTransformGestures { _, pan, gestureZoom, _ ->
+                                if (gestureZoom != 1f) {
+                                    val next = (slicerZoom * gestureZoom).coerceIn(1f, 4f)
+                                    slicerZoom = next
+                                    if (next <= 1.05f) { slicerPanX = 0f; slicerPanY = 0f }
+                                } else if (slicerZoom > 1.05f) {
+                                    slicerPanX = (slicerPanX + pan.x).coerceIn(-size.width * slicerZoom, size.width * slicerZoom)
+                                    slicerPanY = (slicerPanY + pan.y).coerceIn(-size.height * slicerZoom, size.height * slicerZoom)
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(modifier = Modifier.aspectRatio(aspect).fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(aspect)
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = slicerZoom
+                                scaleY = slicerZoom
+                                translationX = slicerPanX
+                                translationY = slicerPanY
+                            }
+                    ) {
                         Image(
                             bitmap = page.asImageBitmap(),
                             contentDescription = "Card full page",

@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,7 +84,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 // Tool 13: PDF to HD Images (with Preview & Save All to Gallery)
 @Composable
@@ -539,13 +542,18 @@ fun PdfSignScreen(onBack: () -> Unit) {
                                         translationY = posY
                                         rotationZ = sigRotationDegrees
                                     }
-                                    .pointerInput(sigWidthPercent, sigHeightRatioScale) {
+                                    .pointerInput(sigWidthPercent, sigHeightRatioScale, sigRotationDegrees) {
                                         detectDragGestures { change, drag ->
                                             change.consume()
+                                            val rad = Math.toRadians(sigRotationDegrees.toDouble())
+                                            val cosA = cos(rad).toFloat()
+                                            val sinA = sin(rad).toFloat()
+                                            val worldDx = drag.x * cosA - drag.y * sinA
+                                            val worldDy = drag.x * sinA + drag.y * cosA
                                             val availW = (bw - drawW).coerceAtLeast(1f)
                                             val availH = (bh - drawH).coerceAtLeast(1f)
-                                            xPercent = (xPercent + drag.x / availW).coerceIn(0f, 1f)
-                                            yPercent = (yPercent + drag.y / availH).coerceIn(0f, 1f)
+                                            xPercent = (xPercent + worldDx / availW).coerceIn(0f, 1f)
+                                            yPercent = (yPercent + worldDy / availH).coerceIn(0f, 1f)
                                         }
                                     }
                             ) {
@@ -620,7 +628,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
                                                 change.consume()
                                                 val mag = hypot(drag.x, drag.y)
                                                 if (mag > 0f) {
-                                                    sigRotationDegrees = (sigRotationDegrees + drag.x * 0.65f) % 360f
+                                                    sigRotationDegrees = (sigRotationDegrees + drag.x * 0.55f) % 360f
                                                 }
                                             }
                                         }
@@ -751,19 +759,55 @@ fun PdfRedactScreen(onBack: () -> Unit) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton("Pick PDF to Mask", Icons.Outlined.Security, { picker.launch(arrayOf("application/pdf")) }, isPrimary = true)
             preview?.let { bmp ->
+                var redactZoom by remember(bmp) { mutableFloatStateOf(1f) }
+                var redactPanX by remember(bmp) { mutableFloatStateOf(0f) }
+                var redactPanY by remember(bmp) { mutableFloatStateOf(0f) }
                 val aspect = (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.55f, 1.8f)
                 Spacer(Modifier.height(10.dp))
-                Text("Drag inside preview to move the black mask box", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Pinch 2 fingers to zoom • Drag mask box", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (redactZoom > 1.05f) {
+                        OutlinedButton(onClick = { redactZoom = 1f; redactPanX = 0f; redactPanY = 0f }, shape = RoundedCornerShape(8.dp)) {
+                            Text("Reset ${String.format("%.1f", redactZoom)}×")
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(350.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF141824)),
+                        .background(Color(0xFF141824))
+                        .pointerInput(bmp) {
+                            detectTransformGestures { _, pan, gestureZoom, _ ->
+                                if (gestureZoom != 1f) {
+                                    val next = (redactZoom * gestureZoom).coerceIn(1f, 4f)
+                                    redactZoom = next
+                                    if (next <= 1.05f) { redactPanX = 0f; redactPanY = 0f }
+                                } else if (redactZoom > 1.05f) {
+                                    redactPanX = (redactPanX + pan.x).coerceIn(-size.width * redactZoom, size.width * redactZoom)
+                                    redactPanY = (redactPanY + pan.y).coerceIn(-size.height * redactZoom, size.height * redactZoom)
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(modifier = Modifier.aspectRatio(aspect).fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(aspect)
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = redactZoom
+                                scaleY = redactZoom
+                                translationX = redactPanX
+                                translationY = redactPanY
+                            }
+                    ) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = "PDF preview",
@@ -833,7 +877,7 @@ fun PdfRedactScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 18: Built-in Fast PDF Reader
+// Tool 18: Built-in Fast PDF Reader (with two-finger Pinch-to-Zoom & Pan)
 @Composable
 fun PdfReaderScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -849,7 +893,7 @@ fun PdfReaderScreen(onBack: () -> Unit) {
     fun loadPage(target: Uri, idx: Int) {
         processing = true
         scope.launch(Dispatchers.IO) {
-            val res = PdfProcessor.renderPagePreview(context, target, idx, scale = 1.9f)
+            val res = PdfProcessor.renderPagePreview(context, target, idx, scale = 2.2f)
             withContext(Dispatchers.Main) {
                 processing = false
                 if (res != null) {
@@ -872,7 +916,7 @@ fun PdfReaderScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("Fast PDF Reader", if (totalPages > 0) "Page ${pageIndex + 1} of $totalPages" else "Open, inspect & flip PDF pages", onBack, processing, "Rendering page...") {
+    ToolScaffold("Fast PDF Reader", if (totalPages > 0) "Page ${pageIndex + 1} of $totalPages • Pinch to zoom" else "Open, inspect & zoom PDF pages", onBack, processing, "Rendering page...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Open PDF File" else fileName,
@@ -882,13 +926,52 @@ fun PdfReaderScreen(onBack: () -> Unit) {
             )
         }
         pageBitmap?.let { bmp ->
+            var readerZoom by remember(bmp) { mutableFloatStateOf(1f) }
+            var readerPanX by remember(bmp) { mutableFloatStateOf(0f) }
+            var readerPanY by remember(bmp) { mutableFloatStateOf(0f) }
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "PDF page ${pageIndex + 1}",
-                    modifier = Modifier.fillMaxWidth().height(460.dp).clip(RoundedCornerShape(10.dp)),
-                    contentScale = ContentScale.Fit
-                )
+                if (readerZoom > 1.05f) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        OutlinedButton(onClick = { readerZoom = 1f; readerPanX = 0f; readerPanY = 0f }, shape = RoundedCornerShape(8.dp)) {
+                            Text("Reset ${String.format("%.1f", readerZoom)}×")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(460.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF141824))
+                        .pointerInput(bmp) {
+                            detectTransformGestures { _, pan, gestureZoom, _ ->
+                                if (gestureZoom != 1f) {
+                                    val next = (readerZoom * gestureZoom).coerceIn(1f, 4.5f)
+                                    readerZoom = next
+                                    if (next <= 1.05f) { readerPanX = 0f; readerPanY = 0f }
+                                } else if (readerZoom > 1.05f) {
+                                    readerPanX = (readerPanX + pan.x).coerceIn(-size.width * readerZoom, size.width * readerZoom)
+                                    readerPanY = (readerPanY + pan.y).coerceIn(-size.height * readerZoom, size.height * readerZoom)
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "PDF page ${pageIndex + 1}",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = readerZoom
+                                scaleY = readerZoom
+                                translationX = readerPanX
+                                translationY = readerPanY
+                            },
+                        contentScale = ContentScale.Fit
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
