@@ -845,13 +845,66 @@ fun FullColorPickerDialog(
 }
 
 private enum class TouchUpMode(val label: String, val icon: ImageVector) {
-    ERASER("Brush Erase", Icons.Outlined.Brush),
-    EYEDROPPER("Color Erase", Icons.Outlined.Colorize)
+    ERASER("Brush", Icons.Outlined.Brush),
+    RESTORE("Restore", Icons.Outlined.AutoFixHigh),
+    MAGIC("Magic Erase", Icons.Outlined.Colorize)
+}
+
+/**
+ * Connected BFS Magic-Wand flood-fill eraser starting at (startX, startY).
+ * Only erases pixels CONNECTED to the tapped spot within color tolerance — protects face & clothes!
+ */
+private fun floodFillErase(src: Bitmap, startX: Int, startY: Int, tolerance: Int): Bitmap {
+    val w = src.width
+    val h = src.height
+    if (startX !in 0 until w || startY !in 0 until h) return src
+    val out = src.copy(Bitmap.Config.ARGB_8888, true)
+    val pixels = IntArray(w * h)
+    out.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    val seed = pixels[startY * w + startX]
+    if (AndroidColor.alpha(seed) < 10) return out
+    val sr = AndroidColor.red(seed)
+    val sg = AndroidColor.green(seed)
+    val sb = AndroidColor.blue(seed)
+    val maxDistSq = tolerance * tolerance * 3
+
+    val visited = BooleanArray(w * h)
+    val queue = IntArray(w * h)
+    var head = 0
+    var tail = 0
+    val startIdx = startY * w + startX
+    visited[startIdx] = true
+    queue[tail++] = startIdx
+
+    while (head < tail) {
+        val idx = queue[head++]
+        val c = pixels[idx]
+        if (AndroidColor.alpha(c) < 10) continue
+        val dr = AndroidColor.red(c) - sr
+        val dg = AndroidColor.green(c) - sg
+        val db = AndroidColor.blue(c) - sb
+        if (dr * dr + dg * dg + db * db <= maxDistSq) {
+            pixels[idx] = AndroidColor.TRANSPARENT
+            val x = idx % w
+            val y = idx / w
+            if (x > 0 && !visited[idx - 1]) { visited[idx - 1] = true; queue[tail++] = idx - 1 }
+            if (x + 1 < w && !visited[idx + 1]) { visited[idx + 1] = true; queue[tail++] = idx + 1 }
+            if (y > 0 && !visited[idx - w]) { visited[idx - w] = true; queue[tail++] = idx - w }
+            if (y + 1 < h && !visited[idx + w]) { visited[idx + w] = true; queue[tail++] = idx + w }
+        }
+    }
+    out.setPixels(pixels, 0, w, 0, 0, w, h)
+    return out
 }
 
 /**
  * Pinch-Zoomable Manual Background Touch-Up Dialog for Passport Photos.
- * True two-finger pinch-to-zoom & pan + accurate Brush Erase & Eyedropper Tap-to-Erase + Undo.
+ * - True 2-finger pinch-to-zoom & pan
+ * - Smooth continuous Brush Erase (no dotted gaps!)
+ * - Restore Brush (paint original photo back!)
+ * - Connected Magic-Wand Flood-Fill Erase (protects face & shirt!)
+ * - Crisp checkerboard transparency backdrop & high-contrast buttons
  */
 @Composable
 fun ManualTouchUpDialog(
@@ -859,15 +912,30 @@ fun ManualTouchUpDialog(
     onDismiss: () -> Unit,
     onApply: (Bitmap) -> Unit
 ) {
+    val originalCopy = remember(source) { source.copy(Bitmap.Config.ARGB_8888, false) }
+    val restorePaint = remember(originalCopy) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.BitmapShader(
+                originalCopy,
+                android.graphics.Shader.TileMode.CLAMP,
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            style = AndroidPaint.Style.STROKE
+            strokeCap = AndroidPaint.Cap.ROUND
+            strokeJoin = AndroidPaint.Join.ROUND
+        }
+    }
+
     var working by remember { mutableStateOf(source.copy(Bitmap.Config.ARGB_8888, true)) }
     var drawVersion by remember { mutableIntStateOf(0) }
     val undoStack = remember { mutableStateListOf<Bitmap>() }
-    var mode by remember { mutableStateOf(TouchUpMode.ERASER) }
-    var brushRadius by remember { mutableFloatStateOf(32f) }
-    var colorTolerance by remember { mutableFloatStateOf(42f) }
+    var mode by remember { mutableStateOf(TouchUpMode.MAGIC) }
+    var brushRadius by remember { mutableFloatStateOf(28f) }
+    var colorTolerance by remember { mutableFloatStateOf(28f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
+    var lastPt by remember { mutableStateOf<Offset?>(null) }
 
     fun pushUndo() {
         undoStack.add(working.copy(Bitmap.Config.ARGB_8888, true))
@@ -941,29 +1009,46 @@ fun ManualTouchUpDialog(
                             }
                             .pointerInput(mode, brushRadius, colorTolerance, working) {
                                 when (mode) {
-                                    TouchUpMode.ERASER -> {
+                                    TouchUpMode.ERASER, TouchUpMode.RESTORE -> {
                                         detectDragGestures(
-                                            onDragStart = { pushUndo() },
+                                            onDragStart = { start ->
+                                                pushUndo()
+                                                lastPt = start
+                                            },
                                             onDrag = { change, _ ->
                                                 change.consume()
-                                                val px = (change.position.x / size.width * working.width)
-                                                val py = (change.position.y / size.height * working.height)
+                                                val prev = lastPt ?: change.position
+                                                val sx = prev.x / size.width * working.width
+                                                val sy = prev.y / size.height * working.height
+                                                val ex = change.position.x / size.width * working.width
+                                                val ey = change.position.y / size.height * working.height
                                                 val c = AndroidCanvas(working)
-                                                val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                                                    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                                                if (mode == TouchUpMode.ERASER) {
+                                                    val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                                                        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                                                        style = AndroidPaint.Style.STROKE
+                                                        strokeCap = AndroidPaint.Cap.ROUND
+                                                        strokeJoin = AndroidPaint.Join.ROUND
+                                                        strokeWidth = brushRadius * 2f
+                                                    }
+                                                    c.drawLine(sx, sy, ex, ey, p)
+                                                } else {
+                                                    restorePaint.strokeWidth = brushRadius * 2f
+                                                    c.drawLine(sx, sy, ex, ey, restorePaint)
                                                 }
-                                                c.drawCircle(px, py, brushRadius, p)
+                                                lastPt = change.position
                                                 drawVersion++
-                                            }
+                                            },
+                                            onDragEnd = { lastPt = null },
+                                            onDragCancel = { lastPt = null }
                                         )
                                     }
-                                    TouchUpMode.EYEDROPPER -> {
+                                    TouchUpMode.MAGIC -> {
                                         detectTapGestures { offset ->
                                             pushUndo()
                                             val px = (offset.x / size.width * working.width).toInt().coerceIn(0, working.width - 1)
                                             val py = (offset.y / size.height * working.height).toInt().coerceIn(0, working.height - 1)
-                                            val target = working.getPixel(px, py)
-                                            working = ImageProcessor.makePaperTransparent(working, target, colorTolerance.toInt())
+                                            working = floodFillErase(working, px, py, colorTolerance.toInt())
                                             drawVersion++
                                         }
                                     }
@@ -971,6 +1056,19 @@ fun ManualTouchUpDialog(
                             }
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            // Light gray checkerboard so transparent cutouts are unmistakably clear
+                            val cell = 24f
+                            val cols = (size.width / cell).toInt() + 1
+                            val rows = (size.height / cell).toInt() + 1
+                            for (r in 0..rows) {
+                                for (c in 0..cols) {
+                                    drawRect(
+                                        color = if ((r + c) % 2 == 0) Color(0xFFFFFFFF) else Color(0xFFDDE3EE),
+                                        topLeft = Offset(c * cell, r * cell),
+                                        size = Size(cell, cell)
+                                    )
+                                }
+                            }
                             if (drawVersion >= 0) {
                                 drawImage(
                                     image = working.asImageBitmap(),
@@ -982,35 +1080,76 @@ fun ManualTouchUpDialog(
                 }
 
                 Text(
-                    "Pinch with 2 fingers to zoom (${String.format("%.1f", zoom)}×) & pan • 1 finger to erase",
-                    color = Color.LightGray,
+                    when (mode) {
+                        TouchUpMode.MAGIC -> "Tap any leftover background spot (connected area only, face safe!)"
+                        TouchUpMode.RESTORE -> "Drag smoothly to paint accidentally erased areas back"
+                        TouchUpMode.ERASER -> "Drag smoothly to erase edges • Pinch 2 fingers to zoom (${String.format("%.1f", zoom)}×)"
+                    },
+                    color = Color(0xFFCBD5E1),
                     style = MaterialTheme.typography.bodySmall
                 )
 
-                // Mode selector
+                // High-contrast mode selector
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TouchUpMode.entries.forEach { m ->
-                        FilterChip(
-                            selected = mode == m,
-                            onClick = { mode = m },
-                            label = { Text(m.label, maxLines = 1) },
-                            leadingIcon = { Icon(m.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        val sel = mode == m
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { mode = m },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) Color(0xFFE0E7FF) else Color(0xFF1E293B),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (sel) Color(0xFF818CF8) else Color(0xFF475569)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    m.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (sel) Color(0xFF1E1B4B) else Color.White
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    m.label,
+                                    color = if (sel) Color(0xFF1E1B4B) else Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 
                 Column {
-                    Text(if (mode == TouchUpMode.EYEDROPPER) "Tolerance: ${colorTolerance.toInt()}" else "Brush Size: ${brushRadius.toInt()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                    if (mode == TouchUpMode.EYEDROPPER) {
-                        Slider(value = colorTolerance, onValueChange = { colorTolerance = it }, valueRange = 12f..120f)
+                    Text(
+                        if (mode == TouchUpMode.MAGIC) "Magic Tolerance: ${colorTolerance.toInt()}" else "Brush Size: ${brushRadius.toInt()}",
+                        color = Color(0xFFE2E8F0),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (mode == TouchUpMode.MAGIC) {
+                        Slider(value = colorTolerance, onValueChange = { colorTolerance = it }, valueRange = 8f..75f)
                     } else {
-                        Slider(value = brushRadius, onValueChange = { brushRadius = it }, valueRange = 10f..90f)
+                        Slider(value = brushRadius, onValueChange = { brushRadius = it }, valueRange = 8f..80f)
                     }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF64748B)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
                     Button(
                         onClick = { onApply(working) },
                         modifier = Modifier.weight(1f),

@@ -347,38 +347,26 @@ fun EAadhaarSlicerScreen(
     var fullPage by remember { mutableStateOf<Bitmap?>(null) }
     var cardPreset by remember { mutableStateOf(initialPreset) }
     var leftEdge by remember {
-        mutableFloatStateOf(
-            when (initialPreset) {
-                "e-PAN" -> 0.05f
-                "e-Voter" -> 0.04f
-                else -> 0.03f
-            }
-        )
+        mutableFloatStateOf(0.05f)
     }
     var rightEdge by remember {
-        mutableFloatStateOf(
-            when (initialPreset) {
-                "e-PAN" -> 0.95f
-                "e-Voter" -> 0.96f
-                else -> 0.97f
-            }
-        )
+        mutableFloatStateOf(0.95f)
     }
     var topEdge by remember {
         mutableFloatStateOf(
             when (initialPreset) {
-                "e-PAN" -> 0.70f
-                "e-Voter" -> 0.08f
-                else -> 0.72f
+                "e-PAN" -> 0.69f
+                "e-Voter" -> 0.105f
+                else -> 0.695f
             }
         )
     }
     var bottomEdge by remember {
         mutableFloatStateOf(
             when (initialPreset) {
-                "e-PAN" -> 0.95f
-                "e-Voter" -> 0.28f
-                else -> 0.96f
+                "e-PAN" -> 0.945f
+                "e-Voter" -> 0.305f
+                else -> 0.945f
             }
         )
     }
@@ -394,20 +382,19 @@ fun EAadhaarSlicerScreen(
         cardPreset = name
         when (name) {
             "e-PAN" -> {
-                // Bottom front/back card region on e-PAN PDF
                 leftEdge = 0.05f; rightEdge = 0.95f
-                topEdge = 0.70f; bottomEdge = 0.95f
+                topEdge = 0.69f; bottomEdge = 0.945f
                 splitFrontBack = true
             }
             "e-Voter" -> {
-                // Upper-half front/back card region on e-EPIC PDF (ignores bottom instructions block!)
-                leftEdge = 0.04f; rightEdge = 0.96f
-                topEdge = 0.08f; bottomEdge = 0.28f
+                // Tight e-EPIC upper-half card box including colored bottom strip
+                leftEdge = 0.05f; rightEdge = 0.95f
+                topEdge = 0.105f; bottomEdge = 0.305f
                 splitFrontBack = true
             }
             else -> { // e-Aadhaar
-                leftEdge = 0.03f; rightEdge = 0.97f
-                topEdge = 0.72f; bottomEdge = 0.96f
+                leftEdge = 0.05f; rightEdge = 0.95f
+                topEdge = 0.695f; bottomEdge = 0.945f
                 splitFrontBack = true
             }
         }

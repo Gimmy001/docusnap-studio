@@ -149,7 +149,8 @@ object HybridToolsData {
         hybrid("contrast-checker", "Contrast Checker", "WCAG AA/AAA readability", ToolCategory.UTILITIES, Icons.Outlined.ColorLens, ToolPhase.PHASE_4, Color(0xFF10B981), "accessibility"),
         hybrid("wifi-qr", "Wi-Fi QR Code", "Share Wi-Fi via scannable QR", ToolCategory.UTILITIES, Icons.Outlined.QrCode2, ToolPhase.PHASE_4, Color(0xFF06B6D4), "network"),
         hybrid("vcard-qr", "Contact vCard QR", "Save contact card via QR", ToolCategory.UTILITIES, Icons.Outlined.QrCode2, ToolPhase.PHASE_4, Color(0xFF2B3481), "card"),
-        hybrid("roi-calculator", "ROI Calculator", "Return on investment %", ToolCategory.UTILITIES, Icons.Outlined.Calculate, ToolPhase.PHASE_4, Color(0xFF15803D), "profit")
+        hybrid("roi-calculator", "ROI Calculator", "Return on investment %", ToolCategory.UTILITIES, Icons.Outlined.Calculate, ToolPhase.PHASE_4, Color(0xFF15803D), "profit"),
+        hybrid("break-even-calculator", "Break-Even Calc", "Units & revenue break-even", ToolCategory.UTILITIES, Icons.Outlined.Calculate, ToolPhase.PHASE_4, Color(0xFF0F766E), "business", "profit")
     )
 
     val allHybridTools: List<ToolItem> = phase2Tools + phase3Tools + phase4Tools

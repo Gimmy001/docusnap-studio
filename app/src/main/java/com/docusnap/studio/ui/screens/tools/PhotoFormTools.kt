@@ -273,7 +273,7 @@ fun PassportPhotoScreen(onBack: () -> Unit) {
                 ) {
                     Icon(Icons.Outlined.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Manual Touch-Up (Brush / Lasso / Color Erase)", maxLines = 1)
+                    Text("Manual Touch-Up (Brush / Restore / Magic Erase)", maxLines = 1)
                 }
                 statusNote?.let { note ->
                     Spacer(Modifier.height(8.dp))

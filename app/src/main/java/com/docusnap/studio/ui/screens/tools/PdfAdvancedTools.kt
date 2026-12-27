@@ -628,7 +628,7 @@ fun PdfSignScreen(onBack: () -> Unit) {
                                                 change.consume()
                                                 val mag = hypot(drag.x, drag.y)
                                                 if (mag > 0f) {
-                                                    sigRotationDegrees = (sigRotationDegrees + drag.x * 0.55f) % 360f
+                                                    sigRotationDegrees = (sigRotationDegrees - drag.x * 0.55f) % 360f
                                                 }
                                             }
                                         }

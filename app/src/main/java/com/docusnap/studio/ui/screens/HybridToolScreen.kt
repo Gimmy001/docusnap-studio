@@ -92,10 +92,38 @@ private fun buildBridgeJs(isDarkMode: Boolean): String = """
       if (window.__docusnapBridgeReady) return;
       window.__docusnapBridgeReady = true;
 
-      // Hide outer web chrome so every tool opens seamlessly under our native DocuSnap Studio header
+      // Restyle bundled tools to match DocuSnap Studio Pearl White & Royal Indigo UI (remove chunky neo-brutalist boxes!)
       var style = document.createElement('style');
-      style.innerHTML = 'header, nav, aside, footer, [href*="x.com"], [href*="github.com"], [href*="jellykit"] { display: none !important; } main, #root > div { padding-top: 8px !important; margin-top: 0 !important; max-width: 100% !important; } body { overflow-x: hidden !important; }';
+      style.innerHTML = [
+        'header, nav, aside, footer, [href*="x.com"], [href*="github.com"], [href*="jellykit"] { display: none !important; }',
+        'html, body, main, #root, #root > div { background: ${if (isDarkMode) "#0A0F1F" else "#F8FAFC"} !important; background-image: none !important; padding-top: 4px !important; margin-top: 0 !important; max-width: 100% !important; overflow-x: hidden !important; font-family: system-ui, -apple-system, Roboto, sans-serif !important; }',
+        '/* Replace thick black borders & hard offset drop shadows with soft modern cards */',
+        'main section, main article, main > div > div, [class*="shadow-"], [class*="border-2"], [class*="border-4"] { border-color: ${if (isDarkMode) "#334155" else "#E2E8F0"} !important; border-width: 1px !important; box-shadow: ${if (isDarkMode) "none" else "0 2px 10px rgba(15,23,42,0.06)"} !important; border-radius: 14px !important; }',
+        'main button { border-width: 1px !important; border-radius: 12px !important; box-shadow: none !important; font-weight: 600 !important; }',
+        'main input, main select, main textarea { border: 1px solid ${if (isDarkMode) "#334155" else "#CBD5E1"} !important; border-radius: 10px !important; box-shadow: none !important; }',
+        '/* Fix mobile big-number wrapping (e.g. EMI ₹300,000.00) & clipped tables */',
+        '[class*="text-2xl"], [class*="text-3xl"], [class*="text-xl"] { font-size: clamp(1rem, 4.4vw, 1.35rem) !important; word-break: keep-all !important; white-space: nowrap !important; font-variant-numeric: tabular-nums !important; }',
+        'table { display: block !important; width: 100% !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }',
+        'th, td { white-space: nowrap !important; padding: 8px 10px !important; font-size: 12px !important; }'
+      ].join('\n');
       document.head.appendChild(style);
+
+      // Hide clutter sections: "HOW TO USE", "RELATED TOOLS", and library/browser mention lines
+      function hideClutter() {
+        document.querySelectorAll('h2, h3, p, span').forEach(function(el) {
+          var t = (el.textContent || '').trim();
+          if (/^HOW TO USE/i.test(t) || /^RELATED TOOLS/i.test(t)) {
+            var box = el.closest('section, article, div[class*="rounded"]') || el.parentElement;
+            if (box && box !== document.body && box.tagName !== 'MAIN') box.style.display = 'none';
+          }
+          if (/DOMPurify|in your browser|Runs in this browser/i.test(t)) {
+            el.textContent = el.textContent.replace(/with DOMPurify sanitization\.?/gi, '').replace(/in your browser/gi, 'on your phone').replace(/Runs in this browser/gi, 'Offline ready');
+          }
+        });
+      }
+      hideClutter();
+      setTimeout(hideClutter, 600);
+      setTimeout(hideClutter, 1500);
 
       // Sync theme mode
       try {
