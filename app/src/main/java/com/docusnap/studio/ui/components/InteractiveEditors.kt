@@ -846,13 +846,12 @@ fun FullColorPickerDialog(
 
 private enum class TouchUpMode(val label: String, val icon: ImageVector) {
     ERASER("Brush Erase", Icons.Outlined.Brush),
-    LASSO("Lasso Erase", Icons.Outlined.Gesture),
     EYEDROPPER("Color Erase", Icons.Outlined.Colorize)
 }
 
 /**
- * Zoomable Manual Background Touch-Up Dialog for Passport Photos after AI BG Removal.
- * Supports Brush Eraser, Lasso Selection Eraser, Eyedropper Tap-to-Erase, and Undo!
+ * Pinch-Zoomable Manual Background Touch-Up Dialog for Passport Photos.
+ * True two-finger pinch-to-zoom & pan + accurate Brush Erase & Eyedropper Tap-to-Erase + Undo.
  */
 @Composable
 fun ManualTouchUpDialog(
@@ -864,10 +863,11 @@ fun ManualTouchUpDialog(
     var drawVersion by remember { mutableIntStateOf(0) }
     val undoStack = remember { mutableStateListOf<Bitmap>() }
     var mode by remember { mutableStateOf(TouchUpMode.ERASER) }
-    var brushRadius by remember { mutableFloatStateOf(36f) }
+    var brushRadius by remember { mutableFloatStateOf(32f) }
     var colorTolerance by remember { mutableFloatStateOf(42f) }
     var zoom by remember { mutableFloatStateOf(1f) }
-    val lassoPoints = remember { mutableStateListOf<Offset>() }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
 
     fun pushUndo() {
         undoStack.add(working.copy(Bitmap.Config.ARGB_8888, true))
@@ -886,16 +886,21 @@ fun ManualTouchUpDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Manual BG Touch-Up", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    IconButton(
-                        onClick = {
-                            if (undoStack.isNotEmpty()) {
-                                working = undoStack.removeAt(undoStack.lastIndex)
-                                drawVersion++
-                            }
-                        },
-                        enabled = undoStack.isNotEmpty()
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray)
+                    Row {
+                        TextButton(onClick = { zoom = 1f; panX = 0f; panY = 0f }) {
+                            Text("Reset Zoom", color = Color(0xFFFFCA28))
+                        }
+                        IconButton(
+                            onClick = {
+                                if (undoStack.isNotEmpty()) {
+                                    working = undoStack.removeAt(undoStack.lastIndex)
+                                    drawVersion++
+                                }
+                            },
+                            enabled = undoStack.isNotEmpty()
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray)
+                        }
                     }
                 }
 
@@ -912,7 +917,28 @@ fun ManualTouchUpDialog(
                         modifier = Modifier
                             .aspectRatio(aspect)
                             .fillMaxSize()
-                            .graphicsLayer { scaleX = zoom; scaleY = zoom }
+                            .graphicsLayer {
+                                scaleX = zoom
+                                scaleY = zoom
+                                translationX = panX
+                                translationY = panY
+                            }
+                            .pointerInput(Unit) {
+                                detectTransformGestures { _, pan, gestureZoom, _ ->
+                                    if (gestureZoom != 1f || pan != Offset.Zero) {
+                                        val nextZoom = (zoom * gestureZoom).coerceIn(1f, 4.5f)
+                                        if (gestureZoom != 1f || nextZoom > 1.05f) {
+                                            zoom = nextZoom
+                                            if (nextZoom > 1.05f) {
+                                                panX = (panX + pan.x).coerceIn(-size.width * nextZoom, size.width * nextZoom)
+                                                panY = (panY + pan.y).coerceIn(-size.height * nextZoom, size.height * nextZoom)
+                                            } else {
+                                                panX = 0f; panY = 0f
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             .pointerInput(mode, brushRadius, colorTolerance, working) {
                                 when (mode) {
                                     TouchUpMode.ERASER -> {
@@ -928,32 +954,6 @@ fun ManualTouchUpDialog(
                                                 }
                                                 c.drawCircle(px, py, brushRadius, p)
                                                 drawVersion++
-                                            }
-                                        )
-                                    }
-                                    TouchUpMode.LASSO -> {
-                                        detectDragGestures(
-                                            onDragStart = { offset -> lassoPoints.clear(); lassoPoints.add(offset) },
-                                            onDrag = { change, _ -> change.consume(); lassoPoints.add(change.position) },
-                                            onDragEnd = {
-                                                if (lassoPoints.size > 3) {
-                                                    pushUndo()
-                                                    val c = AndroidCanvas(working)
-                                                    val ap = AndroidPath().apply {
-                                                        val f = lassoPoints.first()
-                                                        moveTo(f.x / size.width * working.width, f.y / size.height * working.height)
-                                                        lassoPoints.drop(1).forEach { pt ->
-                                                            lineTo(pt.x / size.width * working.width, pt.y / size.height * working.height)
-                                                        }
-                                                        close()
-                                                    }
-                                                    val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                                                        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-                                                    }
-                                                    c.drawPath(ap, p)
-                                                    drawVersion++
-                                                }
-                                                lassoPoints.clear()
                                             }
                                         )
                                     }
@@ -977,16 +977,15 @@ fun ManualTouchUpDialog(
                                     dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
                                 )
                             }
-                            if (lassoPoints.size > 1) {
-                                val path = Path().apply {
-                                    moveTo(lassoPoints.first().x, lassoPoints.first().y)
-                                    lassoPoints.drop(1).forEach { lineTo(it.x, it.y) }
-                                }
-                                drawPath(path, Color(0xFFFFCA28), style = Stroke(4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                            }
                         }
                     }
                 }
+
+                Text(
+                    "Pinch with 2 fingers to zoom (${String.format("%.1f", zoom)}×) & pan • 1 finger to erase",
+                    color = Color.LightGray,
+                    style = MaterialTheme.typography.bodySmall
+                )
 
                 // Mode selector
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1001,18 +1000,12 @@ fun ManualTouchUpDialog(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(if (mode == TouchUpMode.EYEDROPPER) "Tolerance: ${colorTolerance.toInt()}" else "Brush: ${brushRadius.toInt()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                        if (mode == TouchUpMode.EYEDROPPER) {
-                            Slider(value = colorTolerance, onValueChange = { colorTolerance = it }, valueRange = 12f..120f)
-                        } else {
-                            Slider(value = brushRadius, onValueChange = { brushRadius = it }, valueRange = 12f..95f)
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Zoom: ${String.format("%.1f", zoom)}×", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                        Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..3.5f)
+                Column {
+                    Text(if (mode == TouchUpMode.EYEDROPPER) "Tolerance: ${colorTolerance.toInt()}" else "Brush Size: ${brushRadius.toInt()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                    if (mode == TouchUpMode.EYEDROPPER) {
+                        Slider(value = colorTolerance, onValueChange = { colorTolerance = it }, valueRange = 12f..120f)
+                    } else {
+                        Slider(value = brushRadius, onValueChange = { brushRadius = it }, valueRange = 10f..90f)
                     }
                 }
 

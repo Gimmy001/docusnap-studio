@@ -15,13 +15,19 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,10 +87,76 @@ private class DocuSnapSaveBridge(
     }
 }
 
+private fun buildBridgeJs(isDarkMode: Boolean): String = """
+    (function() {
+      if (window.__docusnapBridgeReady) return;
+      window.__docusnapBridgeReady = true;
+
+      // Hide web footer & external links so the app feels 100% pure DocuSnap Studio
+      var style = document.createElement('style');
+      style.innerHTML = 'footer, [href*="x.com"], [href*="github.com"], [href*="jellykit"] { display: none !important; }';
+      document.head.appendChild(style);
+
+      // Sync theme mode
+      try {
+        localStorage.setItem('theme', ${if (isDarkMode) "'dark'" else "'light'"});
+        if (${if (isDarkMode) "true" else "false"}) {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      } catch(e) {}
+
+      function sendToNative(fname, href) {
+        if (!window.DocuSnapBridge || !href) return false;
+        if (href.startsWith('data:')) {
+          var mime = href.substring(5, href.indexOf(';')) || 'application/octet-stream';
+          window.DocuSnapBridge.saveFile(fname || 'DocuSnap_File', mime, href);
+          return true;
+        }
+        if (href.startsWith('blob:')) {
+          fetch(href).then(function(r) { return r.blob(); }).then(function(blob) {
+            var reader = new FileReader();
+            reader.onloadend = function() {
+              window.DocuSnapBridge.saveFile(fname || 'DocuSnap_File', blob.type || 'application/octet-stream', reader.result);
+            };
+            reader.readAsDataURL(blob);
+          }).catch(function(err) {
+            window.DocuSnapBridge.showToast('Download error: ' + err);
+          });
+          return true;
+        }
+        return false;
+      }
+
+      // 1) Intercept programmatic off-DOM downloads: const a = document.createElement('a'); a.download = ...; a.click();
+      var origClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function() {
+        var dl = this.getAttribute('download');
+        var href = this.getAttribute('href') || this.href || '';
+        if (dl !== null && sendToNative(dl, href)) {
+          return;
+        }
+        return origClick.apply(this, arguments);
+      };
+
+      // 2) Intercept user taps on DOM <a download="..."> links
+      document.addEventListener('click', function(ev) {
+        var a = ev.target && ev.target.closest ? ev.target.closest('a[download]') : null;
+        if (!a) return;
+        var href = a.getAttribute('href') || a.href || '';
+        var fname = a.getAttribute('download') || 'DocuSnap_File';
+        if (sendToNative(fname, href)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      }, true);
+    })();
+""".trimIndent()
+
 /**
- * Offline WebView host for bundled Phase 2–4 tools.
- * Runs 100% locally via WebViewAssetLoader with zero server uploads and
- * routes all file downloads directly to Pictures/DocuSnap or Downloads/DocuSnap.
+ * Full-screen offline WebApp host powered by bundled clean-app assets via WebViewAssetLoader.
+ * Zero server uploads, zero external links, native file picker & MediaStore download bridge.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -93,7 +165,8 @@ fun HybridToolScreen(
     subtitle: String,
     toolSlug: String,
     isDarkMode: Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    showNativeHeader: Boolean = true
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -114,54 +187,14 @@ fun HybridToolScreen(
     }
 
     val targetUrl = remember(toolSlug) {
-        "https://appassets.androidplatform.net/assets/studio/index.html#/tools/$toolSlug/"
+        if (toolSlug.isBlank()) {
+            "https://appassets.androidplatform.net/assets/studio/index.html#/"
+        } else {
+            "https://appassets.androidplatform.net/assets/studio/index.html#/tools/$toolSlug/"
+        }
     }
 
-    // Intercept <a download> blob/data clicks and route straight to native MediaStore save bridge
-    val bridgeInjectionJs = remember(isDarkMode) {
-        """
-        (function() {
-          if (window.__docusnapBridgeReady) return;
-          window.__docusnapBridgeReady = true;
-
-          // Hide web footer/external promo links so UI feels 100% native DocuSnap Studio
-          var style = document.createElement('style');
-          style.innerHTML = 'footer, [href*="x.com"], [href*="github.com"], [href*="jellykit"] { display: none !important; }';
-          document.head.appendChild(style);
-
-          // Apply theme preference hint
-          try {
-            if (${if (isDarkMode) "true" else "false"}) {
-              document.documentElement.classList.add('dark');
-            }
-          } catch(e) {}
-
-          // Capture anchor downloads for blob: and data: URLs
-          document.addEventListener('click', function(ev) {
-            var a = ev.target && ev.target.closest ? ev.target.closest('a[download]') : null;
-            if (!a) return;
-            var href = a.getAttribute('href') || '';
-            var fname = a.getAttribute('download') || 'DocuSnap_File';
-            if (href.startsWith('data:') && window.DocuSnapBridge) {
-              ev.preventDefault();
-              var mime = href.substring(5, href.indexOf(';')) || 'application/octet-stream';
-              window.DocuSnapBridge.saveFile(fname, mime, href);
-            } else if (href.startsWith('blob:') && window.DocuSnapBridge) {
-              ev.preventDefault();
-              fetch(href).then(function(r) { return r.blob(); }).then(function(blob) {
-                var reader = new FileReader();
-                reader.onloadend = function() {
-                  window.DocuSnapBridge.saveFile(fname, blob.type || 'application/octet-stream', reader.result);
-                };
-                reader.readAsDataURL(blob);
-              }).catch(function(err) {
-                window.DocuSnapBridge.showToast('Download error: ' + err);
-              });
-            }
-          }, true);
-        })();
-        """.trimIndent()
-    }
+    val bridgeJs = remember(isDarkMode) { buildBridgeJs(isDarkMode) }
 
     val safeBack: () -> Unit = {
         val wv = webViewRef
@@ -183,79 +216,108 @@ fun HybridToolScreen(
         }
     }
 
-    ToolScaffold(
-        title = title,
-        subtitle = subtitle,
-        onBack = safeBack,
-        isProcessing = isLoading,
-        processingLabel = "Loading offline tool...",
-        scrollable = false
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        allowFileAccess = false
-                        allowContentAccess = true
-                        databaseEnabled = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                    }
-                    addJavascriptInterface(DocuSnapSaveBridge(ctx), "DocuSnapBridge")
-
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView,
-                            request: WebResourceRequest
-                        ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest
-                        ): Boolean {
-                            val host = request.url.host ?: ""
-                            // Strictly keep navigation offline inside local assets
-                            return host != "appassets.androidplatform.net"
+    val webContent: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            allowFileAccess = false
+                            allowContentAccess = true
+                            databaseEnabled = true
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
                         }
+                        addJavascriptInterface(DocuSnapSaveBridge(ctx), "DocuSnapBridge")
 
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            isLoading = false
-                            view.evaluateJavascript(bridgeInjectionJs, null)
-                        }
-                    }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
 
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onShowFileChooser(
-                            webView: WebView?,
-                            callback: ValueCallback<Array<Uri>>?,
-                            fileChooserParams: FileChooserParams?
-                        ): Boolean {
-                            filePathCallback?.onReceiveValue(null)
-                            filePathCallback = callback
-                            val types = fileChooserParams?.acceptTypes
-                                ?.filter { it.isNotBlank() }
-                                ?.toTypedArray()
-                                ?.takeIf { it.isNotEmpty() }
-                                ?: arrayOf("*/*")
-                            runCatching {
-                                fileChooserLauncher.launch(types)
-                            }.onFailure {
-                                filePathCallback?.onReceiveValue(null)
-                                filePathCallback = null
-                                return false
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): Boolean {
+                                val host = request.url.host ?: ""
+                                return host != "appassets.androidplatform.net"
                             }
-                            return true
-                        }
-                    }
 
-                    webViewRef = this
-                    loadUrl(targetUrl)
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                isLoading = false
+                                view.evaluateJavascript(bridgeJs, null)
+                            }
+                        }
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowFileChooser(
+                                webView: WebView?,
+                                callback: ValueCallback<Array<Uri>>?,
+                                fileChooserParams: FileChooserParams?
+                            ): Boolean {
+                                filePathCallback?.onReceiveValue(null)
+                                filePathCallback = callback
+                                val types = fileChooserParams?.acceptTypes
+                                    ?.filter { it.isNotBlank() }
+                                    ?.toTypedArray()
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?: arrayOf("*/*")
+                                runCatching {
+                                    fileChooserLauncher.launch(types)
+                                }.onFailure {
+                                    filePathCallback?.onReceiveValue(null)
+                                    filePathCallback = null
+                                    return false
+                                }
+                                return true
+                            }
+                        }
+
+                        webViewRef = this
+                        loadUrl(targetUrl)
+                    }
+                }
+            )
+            if (isLoading && !showNativeHeader) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
             }
-        )
+        }
+    }
+
+    if (showNativeHeader) {
+        ToolScaffold(
+            title = title,
+            subtitle = subtitle,
+            onBack = safeBack,
+            isProcessing = isLoading,
+            processingLabel = "Loading offline tool...",
+            scrollable = false
+        ) {
+            webContent()
+        }
+    } else {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            webContent()
+        }
     }
 }

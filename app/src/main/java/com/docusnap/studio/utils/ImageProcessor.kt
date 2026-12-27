@@ -122,14 +122,14 @@ object ImageProcessor {
         prefix: String = "ID_Card_A4",
         preserveFullImage: Boolean = false
     ): File {
-        // High-DPI A4 (2480 x 3508 = true 300 DPI) for razor-sharp QR codes & text!
+        // High-DPI A4 (2480 x 3508 = true 300 DPI) — filled cleanly with tight balanced margins!
         val pageW = 2480
         val pageH = 3508
-        // Standard 85.6mm x 54mm at 300 DPI => 1011 x 638 px
-        val cardW = 1011f
-        val cardH = 638f
-        val hGap = 110f
-        val vGap = 96f
+        // Full-width balanced ID layout (85.6:54 ratio preserved, razor-sharp print visibility)
+        val cardW = 1140f
+        val cardH = 719f
+        val hGap = 64f
+        val vGap = 68f
 
         val frontReady = if (preserveFullImage) {
             stretchToAspectRatio(front, cardW, cardH)
@@ -159,7 +159,7 @@ object ImageProcessor {
 
         val totalW = if (backReady != null) cardW * 2 + hGap else cardW
         val startX = (pageW - totalW) / 2f
-        val startY = 140f
+        val startY = 72f
 
         for (i in 0 until copies.coerceIn(1, 4)) {
             val y = startY + i * (cardH + vGap)

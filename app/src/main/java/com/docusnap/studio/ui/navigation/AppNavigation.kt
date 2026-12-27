@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PrivacyTip
@@ -77,6 +78,7 @@ private data class BottomTab(
 
 private val bottomTabs = listOf(
     BottomTab("tab/home", "Home", Icons.Outlined.GridView),
+    BottomTab("tab/webapp", "WebApp", Icons.Outlined.Apps),
     BottomTab("tab/files", "My Files", Icons.Outlined.FolderCopy),
     BottomTab("tab/privacy", "Privacy", Icons.Outlined.PrivacyTip)
 )
@@ -177,6 +179,16 @@ fun AppNavigation(
                                 scope.launch { prefs.recordToolUsage(tool.id) }
                                 navController.navigate(tool.route) { launchSingleTop = true }
                             }
+                        )
+                    }
+                    composable("tab/webapp") {
+                        com.docusnap.studio.ui.screens.HybridToolScreen(
+                            title = "DocuSnap WebApp",
+                            subtitle = "All Offline Tools",
+                            toolSlug = "",
+                            isDarkMode = isDarkMode,
+                            onBack = goBack,
+                            showNativeHeader = false
                         )
                     }
                     composable("tab/files") { MyFilesScreen() }
