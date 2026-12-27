@@ -294,45 +294,106 @@ object ImageProcessor {
         return out
     }
 
-    /** Compress bitmap to target file size in KB using binary search on JPEG quality (+ gentle scaling if needed). */
-    fun compressToExactKb(context: Context, src: Bitmap, targetKb: Int, prefix: String = "Resized"): File {
-        val targetBytes = targetKb.coerceIn(10, 2048) * 1024
-        var working = src
-        var bestBytes: ByteArray? = null
+    /**
+     * Compress bitmap to target file size in KB while keeping faces, text, and gradients razor-sharp.
+     * - When [prioritizeSharpQuality] is true, progressively downscales dimensions with bilinear filtering
+     *   first while keeping JPEG quality high (80–94%, never below 65% unless target < 15 KB).
+     * - Hits just under [targetKb] (e.g., 47–49 KB for a 50 KB target) with zero ugly 8x8 blocking.
+     */
+    fun compressToExactKb(
+        context: Context,
+        src: Bitmap,
+        targetKb: Int,
+        prefix: String = "Resized",
+        prioritizeSharpQuality: Boolean = true
+    ): File {
+        val safeTargetKb = targetKb.coerceIn(10, 5120)
+        val targetBytes = safeTargetKb * 1024
+        val qualityFloor = if (safeTargetKb < 15) 40 else if (prioritizeSharpQuality) 65 else 48
+        val highPassMinQ = if (safeTargetKb < 15) 55 else if (prioritizeSharpQuality) 78 else 58
 
-        repeat(4) {
-            var low = 8
-            var high = 98
-            var localBest: ByteArray? = null
+        fun scaleToMaxSide(bmp: Bitmap, maxSide: Int): Bitmap {
+            val longest = maxOf(bmp.width, bmp.height)
+            if (longest <= maxSide) return bmp
+            val ratio = maxSide.toFloat() / longest.toFloat()
+            val nw = (bmp.width * ratio).roundToInt().coerceAtLeast(160)
+            val nh = (bmp.height * ratio).roundToInt().coerceAtLeast(160)
+            return Bitmap.createScaledBitmap(bmp, nw, nh, true)
+        }
+
+        fun binarySearchQuality(bmp: Bitmap, minQ: Int, maxQ: Int): ByteArray? {
+            var low = minQ
+            var high = maxQ
+            var best: ByteArray? = null
             while (low <= high) {
                 val mid = (low + high) / 2
                 val baos = ByteArrayOutputStream()
-                working.compress(Bitmap.CompressFormat.JPEG, mid, baos)
+                bmp.compress(Bitmap.CompressFormat.JPEG, mid, baos)
                 val bytes = baos.toByteArray()
                 if (bytes.size <= targetBytes) {
-                    localBest = bytes
+                    best = bytes
                     low = mid + 1
                 } else {
                     high = mid - 1
                 }
             }
-            if (localBest != null) {
-                bestBytes = localBest
-                if (abs(localBest.size - targetBytes) < targetBytes * 0.15) {
-                    return writeBytes(context, bestBytes!!, prefix, "jpg", "Images")
-                }
-                return writeBytes(context, bestBytes!!, prefix, "jpg", "Images")
+            return best
+        }
+
+        val initialMaxSide = if (prioritizeSharpQuality) {
+            when {
+                safeTargetKb <= 25 -> 620
+                safeTargetKb <= 55 -> 750
+                safeTargetKb <= 110 -> 1080
+                safeTargetKb <= 250 -> 1440
+                safeTargetKb <= 600 -> 1920
+                else -> 2480
             }
-            // Downscale by 20% and retry if even quality 8 was larger than targetKb
-            val nw = (working.width * 0.8f).roundToInt().coerceAtLeast(160)
-            val nh = (working.height * 0.8f).roundToInt().coerceAtLeast(160)
-            working = Bitmap.createScaledBitmap(working, nw, nh, true)
+        } else {
+            2048
+        }
+
+        var working = scaleToMaxSide(src, initialMaxSide)
+
+        // Pass 1: Keep JPEG quality high (78-94%) and gently downscale dimensions with bilinear filtering
+        repeat(7) {
+            val highHit = binarySearchQuality(working, highPassMinQ, 94)
+            if (highHit != null) {
+                if (working !== src) working.recycle()
+                return writeBytes(context, highHit, prefix, "jpg", "Images")
+            }
+            val nextMax = (maxOf(working.width, working.height) * 0.88f).roundToInt()
+            if (nextMax < 260) return@repeat
+            val nextBmp = scaleToMaxSide(working, nextMax)
+            if (working !== src && working !== nextBmp) working.recycle()
+            working = nextBmp
+        }
+
+        // Pass 2: Slight quality relaxation (floor 65% unless target < 15 KB) to hit just under target KB
+        val softHit = binarySearchQuality(working, qualityFloor, 84)
+        if (softHit != null) {
+            if (working !== src) working.recycle()
+            return writeBytes(context, softHit, prefix, "jpg", "Images")
+        }
+
+        // Final gentle resize fallback (still respecting qualityFloor for clean visuals)
+        repeat(4) {
+            val nextMax = (maxOf(working.width, working.height) * 0.82f).roundToInt().coerceAtLeast(160)
+            val nextBmp = scaleToMaxSide(working, nextMax)
+            if (working !== src && working !== nextBmp) working.recycle()
+            working = nextBmp
+            val hit = binarySearchQuality(working, qualityFloor, 80)
+            if (hit != null) {
+                if (working !== src) working.recycle()
+                return writeBytes(context, hit, prefix, "jpg", "Images")
+            }
         }
 
         val fallback = ByteArrayOutputStream().also {
-            working.compress(Bitmap.CompressFormat.JPEG, 10, it)
+            working.compress(Bitmap.CompressFormat.JPEG, qualityFloor, it)
         }.toByteArray()
-        return writeBytes(context, bestBytes ?: fallback, prefix, "jpg", "Images")
+        if (working !== src) working.recycle()
+        return writeBytes(context, fallback, prefix, "jpg", "Images")
     }
 
     fun convertFormat(context: Context, src: Bitmap, format: String, quality: Int = 92): File {

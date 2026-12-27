@@ -852,7 +852,13 @@ fun KbResizerScreen(onBack: () -> Unit) {
                     processing = true
                     error = null
                     scope.launch(Dispatchers.IO) {
-                        val out = ImageProcessor.compressToExactKb(context, bmp, targetKb, "Resized_${targetValueText}$unit")
+                        val out = ImageProcessor.compressToExactKb(
+                            context = context,
+                            src = bmp,
+                            targetKb = targetKb,
+                            prefix = "Resized_${targetValueText}$unit",
+                            prioritizeSharpQuality = prioritizeQuality
+                        )
                         withContext(Dispatchers.Main) { resultFile = out; processing = false }
                     }
                 },

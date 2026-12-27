@@ -270,7 +270,7 @@ fun BatchCompressScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var quality by remember { mutableFloatStateOf(65f) }
+    var quality by remember { mutableFloatStateOf(82f) }
     var processing by remember { mutableStateOf(false) }
     var savedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
 
@@ -315,7 +315,7 @@ fun BatchCompressScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Text("JPEG Quality: ${quality.toInt()}%", style = MaterialTheme.typography.titleSmall)
-            Slider(value = quality, onValueChange = { quality = it }, valueRange = 20f..95f)
+            Slider(value = quality, onValueChange = { quality = it }, valueRange = 65f..95f)
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
