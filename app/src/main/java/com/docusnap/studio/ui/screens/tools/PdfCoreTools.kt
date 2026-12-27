@@ -428,7 +428,7 @@ fun PdfCompressScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("Compress PDF", "Shrink PDF by preset or exact KB slider", onBack, processing, "Compressing PDF...") {
+    ToolScaffold("Compress PDF", "Shrink size while keeping text razor-sharp", onBack, processing, "Optimizing PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Pick PDF" else fileName,

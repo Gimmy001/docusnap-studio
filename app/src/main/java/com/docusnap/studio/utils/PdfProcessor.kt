@@ -196,6 +196,12 @@ object PdfProcessor {
                             continue
                         } ?: continue
 
+                        // Keep transparent stamps/signatures intact so JPEG never paints black backgrounds
+                        if (srcBmp.hasAlpha()) {
+                            srcBmp.recycle()
+                            continue
+                        }
+
                         val largest = maxOf(srcBmp.width, srcBmp.height)
                         val scaledBmp = if (largest > maxImgDim) {
                             val ratio = maxImgDim.toFloat() / largest.toFloat()
@@ -253,8 +259,8 @@ object PdfProcessor {
             } else {
                 candidate.delete()
             }
-            if (candidate.exists() && candidate.length() <= targetBytes) {
-                return candidate
+            if (bestFile.length() <= targetBytes) {
+                return bestFile
             }
         }
         return bestFile ?: compressPdf(context, uri, 0.50f, 0.9f)

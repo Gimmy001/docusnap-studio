@@ -62,23 +62,6 @@ import com.docusnap.studio.data.ToolRegistry
 import com.docusnap.studio.ui.components.GlassCard
 import com.docusnap.studio.ui.theme.LocalGlassColors
 
-private data class FeaturedShortcut(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val iconBg: Color,
-    val toolId: String
-)
-
-private val featuredShortcuts = listOf(
-    FeaturedShortcut("ID Card A4 Print", "Aadhaar, PAN, Voter to A4", Icons.Outlined.Badge, Color(0xFF2B3481), "id_card_a4"),
-    FeaturedShortcut("Passport Photo + BG", "Auto BG & studio grid", Icons.Outlined.FaceRetouchingNatural, Color(0xFFF43F5E), "passport_photo"),
-    FeaturedShortcut("e-Aadhaar Slicer", "Auto split front & back", Icons.Outlined.ContentCut, Color(0xFF06B6D4), "eaadhaar_slicer"),
-    FeaturedShortcut("PDF Unlock & Merge", "Remove pass & combine", Icons.Outlined.LockOpen, Color(0xFFF59E0B), "pdf_unlock"),
-    FeaturedShortcut("Form Photo+Sign KB", "Govt size resizer", Icons.Outlined.FilterNone, Color(0xFF10B981), "sarkari_combiner"),
-    FeaturedShortcut("QR & Utilities", "QR, scan & invoice", Icons.Outlined.QrCode2, Color(0xFF9333EA), "qr_studio")
-)
-
 @Composable
 fun HomeScreen(
     topToolIds: List<String>,
