@@ -20,7 +20,8 @@ data class GlassColors(
     val cardSurface: Color,
     val cardBorder: Color,
     val privacyBannerBg: Color,
-    val privacyAccent: Color
+    val privacyAccent: Color,
+    val cyanAccent: Color
 )
 
 private val LightGlassColors = GlassColors(
@@ -29,8 +30,9 @@ private val LightGlassColors = GlassColors(
     bgBottom = PearlBackgroundBottom,
     cardSurface = PearlGlassSurface,
     cardBorder = PearlGlassBorder,
-    privacyBannerBg = Color(0xFFE6F6EE),
-    privacyAccent = PrivacyGreen
+    privacyBannerBg = Color(0xFFE6F7EE),
+    privacyAccent = PrivacyGreen,
+    cyanAccent = ElectricCyan
 )
 
 private val DarkGlassColors = GlassColors(
@@ -39,8 +41,9 @@ private val DarkGlassColors = GlassColors(
     bgBottom = MidnightBgBottom,
     cardSurface = MidnightGlassSurface,
     cardBorder = MidnightGlassBorder,
-    privacyBannerBg = Color(0xFF102A22),
-    privacyAccent = PrivacyGreenDark
+    privacyBannerBg = Color(0xFF0E2920),
+    privacyAccent = PrivacyGreenDark,
+    cyanAccent = Color(0xFF22D3EE)
 )
 
 val LocalGlassColors = staticCompositionLocalOf { LightGlassColors }
@@ -48,39 +51,39 @@ val LocalGlassColors = staticCompositionLocalOf { LightGlassColors }
 private val LightColorScheme = lightColorScheme(
     primary = RoyalIndigo,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E5FF),
+    primaryContainer = Color(0xFFE0E7FF),
     onPrimaryContainer = RoyalIndigoDark,
-    secondary = SoftSlateBlue,
+    secondary = ElectricCyan,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6EAF8),
+    secondaryContainer = Color(0xFFE0F2FE),
     onSecondaryContainer = SlateTextPrimary,
     background = PearlBackgroundTop,
     onBackground = SlateTextPrimary,
     surface = Color.White,
     onSurface = SlateTextPrimary,
-    surfaceVariant = Color(0xFFEBEEF7),
+    surfaceVariant = Color(0xFFEEF2F6),
     onSurfaceVariant = SlateTextSecondary,
-    outline = Color(0xFFCFD6E9),
+    outline = Color(0xFFCBD5E1),
     error = ErrorRed
 )
 
 private val DarkColorScheme = darkColorScheme(
     primary = IndigoAccentDark,
     onPrimary = MidnightBgTop,
-    primaryContainer = Color(0xFF283363),
-    onPrimaryContainer = Color(0xFFE0E5FF),
-    secondary = Color(0xFF9FA8DA),
+    primaryContainer = Color(0xFF252A7A),
+    onPrimaryContainer = Color(0xFFE0E7FF),
+    secondary = Color(0xFF22D3EE),
     onSecondary = MidnightBgTop,
     secondaryContainer = Color(0xFF1E2749),
     onSecondaryContainer = MidnightTextPrimary,
     background = MidnightBgTop,
     onBackground = MidnightTextPrimary,
-    surface = Color(0xFF151C38),
+    surface = Color(0xFF161E3A),
     onSurface = MidnightTextPrimary,
     surfaceVariant = Color(0xFF1E2749),
     onSurfaceVariant = MidnightTextSecondary,
-    outline = Color(0xFF39446B),
-    error = Color(0xFFFF8A80)
+    outline = Color(0xFF334155),
+    error = Color(0xFFF87171)
 )
 
 @Composable

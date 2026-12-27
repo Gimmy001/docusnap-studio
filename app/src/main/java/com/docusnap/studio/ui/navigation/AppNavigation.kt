@@ -61,7 +61,9 @@ import com.docusnap.studio.ui.screens.tools.PdfSplitScreen
 import com.docusnap.studio.ui.screens.tools.PdfToImagesScreen
 import com.docusnap.studio.ui.screens.tools.PdfUnlockScreen
 import com.docusnap.studio.ui.screens.tools.PdfWatermarkScreen
+import com.docusnap.studio.ui.screens.tools.PhotoNameDopScreen
 import com.docusnap.studio.ui.screens.tools.QrGeneratorScreen
+import com.docusnap.studio.ui.screens.tools.QrStudioScreen
 import com.docusnap.studio.ui.screens.tools.SarkariCombinerScreen
 import com.docusnap.studio.ui.screens.tools.XeroxCleanerScreen
 import com.docusnap.studio.ui.theme.LocalGlassColors
@@ -74,9 +76,9 @@ private data class BottomTab(
 )
 
 private val bottomTabs = listOf(
-    BottomTab("tab/home", "Studio Home", Icons.Outlined.GridView),
+    BottomTab("tab/home", "Home", Icons.Outlined.GridView),
     BottomTab("tab/files", "My Files", Icons.Outlined.FolderCopy),
-    BottomTab("tab/privacy", "Privacy & Info", Icons.Outlined.PrivacyTip)
+    BottomTab("tab/privacy", "Privacy", Icons.Outlined.PrivacyTip)
 )
 
 @Composable
@@ -185,17 +187,22 @@ fun AppNavigation(
                         )
                     }
 
-                    // ID & Print
-                    composable("tool/id_card_a4") { IdCardA4PrintScreen(onBack = goBack) }
-                    composable("tool/eaadhaar_slicer") { EAadhaarSlicerScreen(onBack = goBack) }
+                    // 1–6: CSC & ID Card Print Studio
+                    composable("tool/id_card_a4") { IdCardA4PrintScreen(onBack = goBack, initialCopies = 1) }
+                    composable("tool/eaadhaar_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-Aadhaar") }
+                    composable("tool/epan_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-PAN") }
+                    composable("tool/evoter_slicer") { EAadhaarSlicerScreen(onBack = goBack, initialPreset = "e-Voter") }
                     composable("tool/xerox_cleaner") { XeroxCleanerScreen(onBack = goBack) }
+                    composable("tool/multi_card_a4") { IdCardA4PrintScreen(onBack = goBack, initialCopies = 4) }
 
-                    // Passport & Form
+                    // 7–11: Passport Photo & Sarkari Form Studio
                     composable("tool/passport_photo") { PassportPhotoScreen(onBack = goBack) }
                     composable("tool/sarkari_combiner") { SarkariCombinerScreen(onBack = goBack) }
+                    composable("tool/photo_dop") { PhotoNameDopScreen(onBack = goBack) }
                     composable("tool/kb_resizer") { KbResizerScreen(onBack = goBack) }
+                    composable("tool/pdf_sign") { PdfSignScreen(onBack = goBack) }
 
-                    // PDF Tools
+                    // 12–24: Complete PDF Master Suite
                     composable("tool/pdf_unlock") { PdfUnlockScreen(onBack = goBack) }
                     composable("tool/pdf_lock") { PdfLockScreen(onBack = goBack) }
                     composable("tool/pdf_merge") { PdfMergeScreen(onBack = goBack) }
@@ -203,17 +210,19 @@ fun AppNavigation(
                     composable("tool/pdf_compress") { PdfCompressScreen(onBack = goBack) }
                     composable("tool/img_to_pdf") { ImageToPdfScreen(onBack = goBack) }
                     composable("tool/pdf_to_img") { PdfToImagesScreen(onBack = goBack) }
-                    composable("tool/pdf_rotate") { PdfRotateReorderScreen(onBack = goBack) }
-                    composable("tool/pdf_watermark") { PdfWatermarkScreen(onBack = goBack) }
-                    composable("tool/pdf_sign") { PdfSignScreen(onBack = goBack) }
+                    composable("tool/pdf_rotate") { PdfRotateReorderScreen(onBack = goBack, screenTitle = "Rotate PDF Pages", defaultRotation = 90) }
+                    composable("tool/pdf_reorder") { PdfRotateReorderScreen(onBack = goBack, screenTitle = "Reorder / Delete Pages", defaultRotation = 0) }
+                    composable("tool/pdf_page_numbers") { PdfWatermarkScreen(onBack = goBack, screenTitle = "Add Page Numbers", defaultWatermark = "", defaultAddPageNumbers = true) }
+                    composable("tool/pdf_watermark") { PdfWatermarkScreen(onBack = goBack, screenTitle = "Text Watermark", defaultWatermark = "CONFIDENTIAL", defaultAddPageNumbers = false) }
                     composable("tool/pdf_redact") { PdfRedactScreen(onBack = goBack) }
                     composable("tool/pdf_reader") { PdfReaderScreen(onBack = goBack) }
 
-                    // Image & Utilities
+                    // 25–30: Smart Image & Quick Daily Utilities
                     composable("tool/img_converter") { FormatConverterScreen(onBack = goBack) }
-                    composable("tool/exif_stripper") { ExifStripperScreen(onBack = goBack) }
                     composable("tool/batch_compress") { BatchCompressScreen(onBack = goBack) }
+                    composable("tool/exif_stripper") { ExifStripperScreen(onBack = goBack) }
                     composable("tool/crop_rotate") { CropRotateScreen(onBack = goBack) }
+                    composable("tool/qr_studio") { QrStudioScreen(onBack = goBack) }
                     composable("tool/qr_generator") { QrGeneratorScreen(onBack = goBack) }
                     composable("tool/qr_scanner") { LiveQrScannerScreen(onBack = goBack) }
                     composable("tool/receipt_maker") { InvoiceMakerScreen(onBack = goBack) }

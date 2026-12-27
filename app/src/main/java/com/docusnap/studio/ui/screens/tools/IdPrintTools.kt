@@ -85,7 +85,10 @@ import java.io.FileOutputStream
 // Tool 1: Aadhaar / ID Card A4 Print Layout (with interactive crop editor, stretch WxH Set button & clean 300 DPI output)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun IdCardA4PrintScreen(onBack: () -> Unit) {
+fun IdCardA4PrintScreen(
+    onBack: () -> Unit,
+    initialCopies: Int = 1
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var frontBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -95,7 +98,7 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     var customHeightText by remember { mutableStateOf("54") }
     var preserveFullImage by remember { mutableStateOf(false) }
     var sizeAppliedNote by remember { mutableStateOf<String?>(null) }
-    var copies by remember { mutableIntStateOf(1) }
+    var copies by remember { mutableIntStateOf(initialCopies.coerceIn(1, 4)) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -331,17 +334,52 @@ fun IdCardA4PrintScreen(onBack: () -> Unit) {
     }
 }
 
-// Tool 2: Smart 300 DPI e-Card Slicer (e-Aadhaar / e-PAN / e-Voter with accurate auto-snap & thick draggable handles)
+// Tools 2, 3 & 4: Smart 300 DPI e-Card Slicer (e-Aadhaar / e-PAN / e-Voter with accurate auto-snap & thick draggable handles)
 @Composable
-fun EAadhaarSlicerScreen(onBack: () -> Unit) {
+fun EAadhaarSlicerScreen(
+    onBack: () -> Unit,
+    initialPreset: String = "e-Aadhaar"
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fullPage by remember { mutableStateOf<Bitmap?>(null) }
-    var cardPreset by remember { mutableStateOf("e-Aadhaar") }
-    var leftEdge by remember { mutableFloatStateOf(0.03f) }
-    var rightEdge by remember { mutableFloatStateOf(0.97f) }
-    var topEdge by remember { mutableFloatStateOf(0.72f) }
-    var bottomEdge by remember { mutableFloatStateOf(0.96f) }
+    var cardPreset by remember { mutableStateOf(initialPreset) }
+    var leftEdge by remember {
+        mutableFloatStateOf(
+            when (initialPreset) {
+                "e-PAN" -> 0.05f
+                "e-Voter" -> 0.04f
+                else -> 0.03f
+            }
+        )
+    }
+    var rightEdge by remember {
+        mutableFloatStateOf(
+            when (initialPreset) {
+                "e-PAN" -> 0.95f
+                "e-Voter" -> 0.96f
+                else -> 0.97f
+            }
+        )
+    }
+    var topEdge by remember {
+        mutableFloatStateOf(
+            when (initialPreset) {
+                "e-PAN" -> 0.70f
+                "e-Voter" -> 0.08f
+                else -> 0.72f
+            }
+        )
+    }
+    var bottomEdge by remember {
+        mutableFloatStateOf(
+            when (initialPreset) {
+                "e-PAN" -> 0.95f
+                "e-Voter" -> 0.28f
+                else -> 0.96f
+            }
+        )
+    }
     var splitFrontBack by remember { mutableStateOf(true) }
     var lockIdRatio by remember { mutableStateOf(false) }
     var copies by remember { mutableIntStateOf(1) }

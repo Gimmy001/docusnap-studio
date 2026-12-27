@@ -152,6 +152,10 @@ object ImageProcessor {
             strokeWidth = 3f
             pathEffect = DashPathEffect(floatArrayOf(16f, 12f), 0f)
         }
+        val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            isFilterBitmap = true
+            isDither = true
+        }
 
         val totalW = if (backReady != null) cardW * 2 + hGap else cardW
         val startX = (pageW - totalW) / 2f
@@ -160,13 +164,13 @@ object ImageProcessor {
         for (i in 0 until copies.coerceIn(1, 4)) {
             val y = startY + i * (cardH + vGap)
             val frontRect = RectF(startX, y, startX + cardW, y + cardH)
-            canvas.drawBitmap(frontReady, null, frontRect, null)
+            canvas.drawBitmap(frontReady, null, frontRect, bitmapPaint)
             canvas.drawRect(frontRect, dashPaint)
 
             if (backReady != null) {
                 val bx = startX + cardW + hGap
                 val backRect = RectF(bx, y, bx + cardW, y + cardH)
-                canvas.drawBitmap(backReady, null, backRect, null)
+                canvas.drawBitmap(backReady, null, backRect, bitmapPaint)
                 canvas.drawRect(backRect, dashPaint)
             }
         }
@@ -232,6 +236,10 @@ object ImageProcessor {
             style = Paint.Style.STROKE
             strokeWidth = 2.5f
         }
+        val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            isFilterBitmap = true
+            isDither = true
+        }
 
         // Start cleanly from top-left aligned studio grid
         val startX = margin
@@ -244,7 +252,7 @@ object ImageProcessor {
                 val left = startX + c * (finalPhotoW + gap)
                 val top = startY + r * (finalPhotoH + gap)
                 val dst = RectF(left, top, left + finalPhotoW, top + finalPhotoH)
-                canvas.drawBitmap(ready, null, dst, null)
+                canvas.drawBitmap(ready, null, dst, bitmapPaint)
                 canvas.drawRect(dst, borderPaint)
                 placed++
             }

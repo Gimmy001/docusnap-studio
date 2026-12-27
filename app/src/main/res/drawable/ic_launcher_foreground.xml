@@ -1,37 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Subtle back stacked card for depth -->
+
+    <!-- Subtle Cyan Edge Halo Behind White Page -->
     <path
-        android:fillColor="#55FFFFFF"
-        android:pathData="M30,30 C30,26.7 32.7,24 36,24 L64,24 C67.3,24 70,26.7 70,30 L70,74 C70,77.3 67.3,80 64,80 L36,80 C32.7,80 30,77.3 30,74 Z" />
-    <!-- Front crisp white document card -->
+        android:pathData="M33,24 L61,24 L75,38 L75,80 C75,83.3 72.3,86 69,86 L33,86 C29.7,86 27,83.3 27,80 L27,30 C27,26.7 29.7,24 33,24 Z"
+        android:fillColor="#4406B6D4" />
+
+    <!-- Main White Folded-Corner Document Page -->
+    <path android:pathData="M34,26 L60,26 L73,39 L73,78 C73,81.3 70.3,84 67,84 L34,84 C30.7,84 28,81.3 28,78 L28,32 C28,28.7 30.7,26 34,26 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="28"
+                android:startY="26"
+                android:endX="73"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFFFF" />
+                <item android:offset="0.7" android:color="#F1F5FF" />
+                <item android:offset="1" android:color="#DCE6FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Folded Top-Right Corner Triangle -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,28 L64,28 L76,40 L76,78 C76,81.3 73.3,84 70,84 L36,84 C32.7,84 30,81.3 30,78 L30,34 C30,30.7 32.7,28 36,28 Z" />
-    <!-- Folded corner accent -->
+        android:pathData="M60,26 L60,35 C60,37.2 61.8,39 64,39 L73,39 Z"
+        android:fillColor="#C5D5F5" />
+
+    <!-- Outer Aperture Ring -->
     <path
-        android:fillColor="#C7D2FE"
-        android:pathData="M64,28 L76,40 L67,40 C65.3,40 64,38.7 64,37 Z" />
-    <!-- Scan focus / camera shutter badge -->
+        android:pathData="M50.5,56m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0"
+        android:fillColor="#252A7A" />
+
+    <!-- Inner Bright Lens Disc -->
     <path
-        android:fillColor="#4F46E5"
-        android:pathData="M43,53 A10,10 0 1,0 63,53 A10,10 0 1,0 43,53 Z" />
+        android:pathData="M50.5,56m-13.2,0a13.2,13.2 0,1 1,26.4 0a13.2,13.2 0,1 1,-26.4 0"
+        android:fillColor="#EEF2FF" />
+
+    <!-- Stylized 6-Blade Camera Aperture Shutter -->
+    <path android:pathData="M50.5,43 L56.5,49 L47.2,52 Z" android:fillColor="#2B3481" />
+    <path android:pathData="M62.8,50 L59.5,58.2 L53.6,50.8 Z" android:fillColor="#3B49DF" />
+    <path android:pathData="M60.8,63.2 L52.2,64.8 L56.2,56.5 Z" android:fillColor="#252A7A" />
+    <path android:pathData="M50.5,69 L44.5,63 L53.8,60 Z" android:fillColor="#3B49DF" />
+    <path android:pathData="M38.2,62 L41.5,53.8 L47.4,61.2 Z" android:fillColor="#2B3481" />
+    <path android:pathData="M40.2,48.8 L48.8,47.2 L44.8,55.5 Z" android:fillColor="#4C5BE8" />
+
+    <!-- Center Lens Pupil -->
     <path
-        android:fillColor="#E0E7FF"
-        android:pathData="M48,53 A5,5 0 1,0 58,53 A5,5 0 1,0 48,53 Z" />
-    <!-- Document lines below badge -->
+        android:pathData="M50.5,56m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0"
+        android:fillColor="#FFFFFF" />
     <path
-        android:fillColor="#6366F1"
-        android:pathData="M38,68 L68,68 C69.1,68 70,68.9 70,70 C70,71.1 69.1,72 68,72 L38,72 C36.9,72 36,71.1 36,70 C36,68.9 36.9,68 38,68 Z" />
+        android:pathData="M50.5,56m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"
+        android:fillColor="#06B6D4" />
+
+    <!-- Electric Cyan 4-Point Sparkle Glow (Top-Right Fold) -->
     <path
-        android:fillColor="#A5B4FC"
-        android:pathData="M38,75 L58,75 C59.1,75 60,75.9 60,77 C60,78.1 59.1,79 58,79 L38,79 C36.9,79 36,78.1 36,77 C36,75.9 36.9,75 38,75 Z" />
-    <!-- Top sparkle accent -->
+        android:pathData="M78,24m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0"
+        android:fillColor="#4006B6D4" />
+
+    <!-- Electric Cyan 4-Point Sparkle (✦) -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M40,36 L41.5,39.5 L45,41 L41.5,42.5 L40,46 L38.5,42.5 L35,41 L38.5,39.5 Z" />
+        android:pathData="M78,14 L80.3,21.7 L88,24 L80.3,26.3 L78,34 L75.7,26.3 L68,24 L75.7,21.7 Z"
+        android:fillColor="#06B6D4" />
+    <path
+        android:pathData="M78,18 L79.2,22.8 L84,24 L79.2,25.2 L78,30 L76.8,25.2 L72,24 L76.8,22.8 Z"
+        android:fillColor="#67E8F9" />
 </vector>

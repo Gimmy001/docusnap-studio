@@ -141,7 +141,7 @@ fun PdfToImagesScreen(onBack: () -> Unit) {
                     error = null
                     scope.launch(Dispatchers.IO) {
                         try {
-                            val list = PdfProcessor.pdfToImages(context, target, format.lowercase(), scale = 2.0f)
+                            val list = PdfProcessor.pdfToImages(context, target, format.lowercase(), scale = 3.2f)
                             withContext(Dispatchers.Main) { outputs = list }
                         } catch (e: Exception) {
                             withContext(Dispatchers.Main) { error = e.message ?: "Failed to export images" }
@@ -152,16 +152,20 @@ fun PdfToImagesScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Export Pages as $format") }
+            ) { Text("Export 300 DPI Pages as $format") }
         }
         error?.let { ErrorBanner(it) }
-        MultiSaveResultCard(files = outputs, label = "HD Images Exported")
+        MultiSaveResultCard(files = outputs, label = "300 DPI Images Exported")
     }
 }
 
-// Tool 14: Rotate & Reorder PDF Pages (with PDF Preview)
+// Tools 19 & 20: Rotate PDF Pages / Reorder & Delete PDF Pages
 @Composable
-fun PdfRotateReorderScreen(onBack: () -> Unit) {
+fun PdfRotateReorderScreen(
+    onBack: () -> Unit,
+    screenTitle: String = "Rotate PDF Pages",
+    defaultRotation: Int = 90
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
@@ -169,7 +173,7 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
     var sizeBytes by remember { mutableLongStateOf(0L) }
     var pageCount by remember { mutableIntStateOf(0) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var rotation by remember { mutableIntStateOf(90) }
+    var rotation by remember { mutableIntStateOf(defaultRotation) }
     var orderSpec by remember { mutableStateOf("") }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
@@ -193,7 +197,7 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("Rotate & Reorder", "Rotate pages & rearrange order (e.g. 2,1,3)", onBack, processing, "Updating PDF...") {
+    ToolScaffold(screenTitle, "Rotate pages & rearrange/drop order (e.g. 2,1,3)", onBack, processing, "Updating PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Pick PDF" else fileName,
@@ -213,7 +217,7 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
             OutlinedTextField(
                 value = orderSpec,
                 onValueChange = { orderSpec = it },
-                label = { Text(if (pageCount > 0) "New Order (1–$pageCount, e.g. 3,1,2)" else "New Page Order (blank = keep)") },
+                label = { Text(if (pageCount > 0) "New Order / Keep Only (1–$pageCount, e.g. 1,3)" else "New Page Order (blank = keep all)") },
                 placeholder = { Text("e.g. 3,1,2") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -237,16 +241,21 @@ fun PdfRotateReorderScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Apply & Save PDF") }
+            ) { Text("Apply & Prepare PDF") }
         }
         error?.let { ErrorBanner(it) }
-        resultFile?.let { ResultFileCard(it, label = "Updated PDF Saved") }
+        resultFile?.let { ResultFileCard(it, label = "Updated PDF Ready") }
     }
 }
 
-// Tool 15: Add Page Numbers / Watermark (with PDF Preview)
+// Tools 21 & 22: Add Page Numbers / Add Text Watermark
 @Composable
-fun PdfWatermarkScreen(onBack: () -> Unit) {
+fun PdfWatermarkScreen(
+    onBack: () -> Unit,
+    screenTitle: String = "Watermark & Pages",
+    defaultWatermark: String = "CONFIDENTIAL",
+    defaultAddPageNumbers: Boolean = true
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
@@ -254,8 +263,8 @@ fun PdfWatermarkScreen(onBack: () -> Unit) {
     var sizeBytes by remember { mutableLongStateOf(0L) }
     var pageCount by remember { mutableIntStateOf(0) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var watermark by remember { mutableStateOf("CONFIDENTIAL") }
-    var addPageNums by remember { mutableStateOf(true) }
+    var watermark by remember { mutableStateOf(defaultWatermark) }
+    var addPageNums by remember { mutableStateOf(defaultAddPageNumbers) }
     var processing by remember { mutableStateOf(false) }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -278,7 +287,7 @@ fun PdfWatermarkScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("Watermark & Pages", "Stamp diagonal watermark & page numbers", onBack, processing, "Stamping PDF...") {
+    ToolScaffold(screenTitle, "Stamp diagonal watermark & bottom page numbers", onBack, processing, "Stamping PDF...") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             PickerActionButton(
                 label = if (fileName.isBlank()) "Pick PDF" else fileName,
