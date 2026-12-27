@@ -226,6 +226,19 @@ fun AppNavigation(
                     composable("tool/qr_generator") { QrGeneratorScreen(onBack = goBack) }
                     composable("tool/qr_scanner") { LiveQrScannerScreen(onBack = goBack) }
                     composable("tool/receipt_maker") { InvoiceMakerScreen(onBack = goBack) }
+
+                    // Phases 2–4: 95 Bundled Offline Hybrid Utility Tools
+                    composable("hybrid/{slug}") { backStackEntry ->
+                        val slug = backStackEntry.arguments?.getString("slug").orEmpty()
+                        val item = ToolRegistry.findById("h_$slug")
+                        com.docusnap.studio.ui.screens.HybridToolScreen(
+                            title = item?.title ?: "DocuSnap Tool",
+                            subtitle = item?.subtitle ?: "100% Offline Utility",
+                            toolSlug = slug,
+                            isDarkMode = isDarkMode,
+                            onBack = goBack
+                        )
+                    }
                 }
             }
         }

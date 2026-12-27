@@ -414,7 +414,7 @@ object ToolRegistry {
         extraRegisteredTools.addAll(tools)
     }
 
-    fun allTools(): List<ToolItem> = phase1Tools + extraRegisteredTools
+    fun allTools(): List<ToolItem> = phase1Tools + HybridToolsData.allHybridTools + extraRegisteredTools
 
     fun toolsByCategory(category: ToolCategory): List<ToolItem> =
         allTools().filter { it.category == category }

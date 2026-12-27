@@ -10,11 +10,38 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build Bundled Offline Utility Assets
+        run: |
+          rm -rf /tmp/jk-build
+          git clone --depth 1 https://github.com/jellykitsite/jellykitsite.github.io.git /tmp/jk-build
+          cd /tmp/jk-build/clean-app
+          npm ci --no-audit --no-fund
+          node scripts/stage-pdfjs-assets.mjs
+          # Self-brand visible strings safely to DocuSnap Studio without breaking TS imports
+          find src/i18n index.html -type f \( -name "*.ts" -o -name "*.html" -o -name "*.json" \) -exec sed -i \
+            -e 's/jellykit\.site/docusnap.local/gI' \
+            -e 's/Jellykit/DocuSnap Studio/gI' \
+            -e 's/ToolBox/DocuSnap Studio/g' \
+            -e 's/@arorabuilds/DocuSnap/gI' \
+            -e 's/Vishal Arora/DocuSnap Team/gI' \
+            -e 's/Abhinav Jha’s/DocuSnap/g' \
+            {} +
+          # Skip huge LaTeX WASM staging to keep APK lean and fast
+          BUILD_TARGET=ext npx vite build
+          mkdir -p "${{ github.workspace }}/app/src/main/assets/studio"
+          cp -r dist-ext/* "${{ github.workspace }}/app/src/main/assets/studio/"
+          ls -lh "${{ github.workspace }}/app/src/main/assets/studio/"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
