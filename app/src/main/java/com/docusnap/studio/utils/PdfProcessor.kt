@@ -178,7 +178,8 @@ object PdfProcessor {
                         }
                         if (xObj !is PDImageXObject) continue
                         val cosObj = xObj.cosObject
-                        optimizedRefs[cosObj]?.let { cached ->
+                        val cached = optimizedRefs[cosObj]
+                        if (cached != null) {
                             resources.put(name, cached)
                             continue
                         }
