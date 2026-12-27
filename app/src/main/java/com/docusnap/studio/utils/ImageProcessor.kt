@@ -312,13 +312,65 @@ object ImageProcessor {
         val qualityFloor = if (safeTargetKb < 15) 40 else if (prioritizeSharpQuality) 65 else 48
         val highPassMinQ = if (safeTargetKb < 15) 55 else if (prioritizeSharpQuality) 78 else 58
 
+        // Multi-step progressive downscale (prevents single-jump bilinear softening on large 3000x4000 photos)
         fun scaleToMaxSide(bmp: Bitmap, maxSide: Int): Bitmap {
             val longest = maxOf(bmp.width, bmp.height)
             if (longest <= maxSide) return bmp
             val ratio = maxSide.toFloat() / longest.toFloat()
-            val nw = (bmp.width * ratio).roundToInt().coerceAtLeast(160)
-            val nh = (bmp.height * ratio).roundToInt().coerceAtLeast(160)
-            return Bitmap.createScaledBitmap(bmp, nw, nh, true)
+            val targetW = (bmp.width * ratio).roundToInt().coerceAtLeast(160)
+            val targetH = (bmp.height * ratio).roundToInt().coerceAtLeast(160)
+            var current = bmp
+            var curW = bmp.width
+            var curH = bmp.height
+            while (curW / 2 >= targetW && curH / 2 >= targetH) {
+                curW /= 2
+                curH /= 2
+                val next = Bitmap.createScaledBitmap(current, curW, curH, true)
+                if (current !== bmp && current !== next) current.recycle()
+                current = next
+            }
+            if (current.width != targetW || current.height != targetH) {
+                val finalBmp = Bitmap.createScaledBitmap(current, targetW, targetH, true)
+                if (current !== bmp && current !== finalBmp) current.recycle()
+                current = finalBmp
+            }
+            return current
+        }
+
+        // Subtle unsharp-mask micro-sharpening (restores crispness to eyes, hair, text & buttons without halos)
+        fun applyMicroSharpen(bmp: Bitmap, amount: Float = 0.28f): Bitmap {
+            val w = bmp.width
+            val h = bmp.height
+            if (w < 8 || h < 8 || amount <= 0f) return bmp
+            val srcPx = IntArray(w * h)
+            val outPx = IntArray(w * h)
+            bmp.getPixels(srcPx, 0, w, 0, 0, w, h)
+            System.arraycopy(srcPx, 0, outPx, 0, srcPx.size)
+            for (y in 1 until h - 1) {
+                val row = y * w
+                for (x in 1 until w - 1) {
+                    val idx = row + x
+                    val c = srcPx[idx]
+                    val l = srcPx[idx - 1]
+                    val r = srcPx[idx + 1]
+                    val u = srcPx[idx - w]
+                    val d = srcPx[idx + w]
+
+                    val cR = (c shr 16) and 0xFF
+                    val cG = (c shr 8) and 0xFF
+                    val cB = c and 0xFF
+
+                    val avgR = (((l shr 16) and 0xFF) + ((r shr 16) and 0xFF) + ((u shr 16) and 0xFF) + ((d shr 16) and 0xFF)) / 4
+                    val avgG = (((l shr 8) and 0xFF) + ((r shr 8) and 0xFF) + ((u shr 8) and 0xFF) + ((d shr 8) and 0xFF)) / 4
+                    val avgB = ((l and 0xFF) + (r and 0xFF) + (u and 0xFF) + (d and 0xFF)) / 4
+
+                    val nR = (cR + ((cR - avgR) * amount)).roundToInt().coerceIn(0, 255)
+                    val nG = (cG + ((cG - avgG) * amount)).roundToInt().coerceIn(0, 255)
+                    val nB = (cB + ((cB - avgB) * amount)).roundToInt().coerceIn(0, 255)
+                    outPx[idx] = (c and -0x1000000) or (nR shl 16) or (nG shl 8) or nB
+                }
+            }
+            return Bitmap.createBitmap(outPx, w, h, Bitmap.Config.ARGB_8888)
         }
 
         fun binarySearchQuality(bmp: Bitmap, minQ: Int, maxQ: Int): ByteArray? {
@@ -342,9 +394,9 @@ object ImageProcessor {
 
         val initialMaxSide = if (prioritizeSharpQuality) {
             when {
-                safeTargetKb <= 25 -> 620
-                safeTargetKb <= 55 -> 750
-                safeTargetKb <= 110 -> 1080
+                safeTargetKb <= 25 -> 560
+                safeTargetKb <= 55 -> 680
+                safeTargetKb <= 110 -> 1024
                 safeTargetKb <= 250 -> 1440
                 safeTargetKb <= 600 -> 1920
                 else -> 2480
@@ -355,9 +407,16 @@ object ImageProcessor {
 
         var working = scaleToMaxSide(src, initialMaxSide)
 
-        // Pass 1: Keep JPEG quality high (78-94%) and gently downscale dimensions with bilinear filtering
+        // Pass 1: Keep JPEG quality high (82-94%) with progressive downscale + subtle micro-sharpening
+        val pass1MinQ = if (prioritizeSharpQuality && safeTargetKb >= 15) 82 else highPassMinQ
         repeat(7) {
-            val highHit = binarySearchQuality(working, highPassMinQ, 94)
+            val encodeTarget = if (prioritizeSharpQuality && working !== src) {
+                applyMicroSharpen(working, 0.28f)
+            } else {
+                working
+            }
+            val highHit = binarySearchQuality(encodeTarget, pass1MinQ, 94)
+            if (encodeTarget !== working && encodeTarget !== src) encodeTarget.recycle()
             if (highHit != null) {
                 if (working !== src) working.recycle()
                 return writeBytes(context, highHit, prefix, "jpg", "Images")
@@ -369,8 +428,10 @@ object ImageProcessor {
             working = nextBmp
         }
 
-        // Pass 2: Slight quality relaxation (floor 65% unless target < 15 KB) to hit just under target KB
-        val softHit = binarySearchQuality(working, qualityFloor, 84)
+        // Pass 2: Slight quality relaxation (floor 65% unless target < 15 KB) with micro-sharpening
+        val softTarget = if (prioritizeSharpQuality && working !== src) applyMicroSharpen(working, 0.24f) else working
+        val softHit = binarySearchQuality(softTarget, qualityFloor, 84)
+        if (softTarget !== working && softTarget !== src) softTarget.recycle()
         if (softHit != null) {
             if (working !== src) working.recycle()
             return writeBytes(context, softHit, prefix, "jpg", "Images")
@@ -382,7 +443,9 @@ object ImageProcessor {
             val nextBmp = scaleToMaxSide(working, nextMax)
             if (working !== src && working !== nextBmp) working.recycle()
             working = nextBmp
-            val hit = binarySearchQuality(working, qualityFloor, 80)
+            val hitTarget = if (prioritizeSharpQuality && working !== src) applyMicroSharpen(working, 0.22f) else working
+            val hit = binarySearchQuality(hitTarget, qualityFloor, 80)
+            if (hitTarget !== working && hitTarget !== src) hitTarget.recycle()
             if (hit != null) {
                 if (working !== src) working.recycle()
                 return writeBytes(context, hit, prefix, "jpg", "Images")
