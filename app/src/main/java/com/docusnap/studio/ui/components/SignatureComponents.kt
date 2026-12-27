@@ -7,6 +7,7 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -377,6 +379,12 @@ fun GallerySignatureDialog(
     val undoStack = remember { mutableStateListOf<Bitmap>() }
     var tolerance by remember { mutableFloatStateOf(65f) }
     var pickedPaperColor by remember { mutableIntStateOf(AndroidColor.WHITE) }
+    var inkDarkness by remember { mutableFloatStateOf(45f) }
+    var inkColorMode by remember { mutableStateOf("Original") } // Original, Black, Blue
+
+    val previewBitmap = remember(workingBitmap, inkDarkness, inkColorMode) {
+        enhanceSignatureInk(workingBitmap, inkDarkness.toInt(), inkColorMode)
+    }
 
     fun pushUndo() {
         undoStack.add(workingBitmap.copy(Bitmap.Config.ARGB_8888, true))
@@ -549,8 +557,23 @@ fun GallerySignatureDialog(
                                     )
                                 }
                         ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val cell = 14.dp.toPx()
+                                val cols = (size.width / cell).toInt() + 1
+                                val rows = (size.height / cell).toInt() + 1
+                                for (r in 0 until rows) {
+                                    for (c in 0 until cols) {
+                                        val isLight = (r + c) % 2 == 0
+                                        drawRect(
+                                            color = if (isLight) Color(0xFFFFFFFF) else Color(0xFFE2E8F0),
+                                            topLeft = Offset(c * cell, r * cell),
+                                            size = Size(cell, cell)
+                                        )
+                                    }
+                                }
+                            }
                             Image(
-                                bitmap = workingBitmap.asImageBitmap(),
+                                bitmap = previewBitmap.asImageBitmap(),
                                 contentDescription = "Clean signature preview",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.FillBounds
@@ -566,7 +589,13 @@ fun GallerySignatureDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF94A3B8)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) { Text("Cancel", color = Color.White) }
                         Button(
                             onClick = {
                                 val x = (source.width * leftEdge).toInt().coerceIn(0, source.width - 16)
@@ -588,7 +617,7 @@ fun GallerySignatureDialog(
                     }
                 } else {
                     Text(
-                        "Tap Auto Remove BG, or tap/drag the eyedropper directly on any paper spot to erase it.",
+                        "Tap Auto Remove BG, then adjust Ink Darkness or Ink Color so faint strokes look bold and crisp.",
                         color = Color.LightGray,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -601,13 +630,49 @@ fun GallerySignatureDialog(
                                 .border(2.dp, Color.White, CircleShape)
                         )
                         Icon(Icons.Outlined.Colorize, contentDescription = null, tint = Color(0xFFFFCA28), modifier = Modifier.size(18.dp))
-                        Text("Strength: ${tolerance.toInt()}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        Text("BG Strength: ${tolerance.toInt()}", color = Color.White, style = MaterialTheme.typography.bodySmall)
                         Slider(
                             value = tolerance,
                             onValueChange = { tolerance = it },
                             valueRange = 20f..140f,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Ink Darkness: ${inkDarkness.toInt()}%", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        Slider(
+                            value = inkDarkness,
+                            onValueChange = { inkDarkness = it },
+                            valueRange = 0f..100f,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Ink Color:", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        listOf("Original", "Black", "Blue").forEach { mode ->
+                            val selected = inkColorMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { inkColorMode = mode },
+                                label = { Text(mode, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFFFFCA28),
+                                    selectedLabelColor = Color.Black,
+                                    containerColor = Color(0xFF1F2937),
+                                    labelColor = Color.White
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = Color(0xFF64748B),
+                                    selectedBorderColor = Color(0xFFFFCA28)
+                                )
+                            )
+                        }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -625,12 +690,23 @@ fun GallerySignatureDialog(
                             Spacer(Modifier.width(4.dp))
                             Text("Auto Remove BG", maxLines = 1)
                         }
-                        OutlinedButton(onClick = { step = 0 }, shape = RoundedCornerShape(12.dp)) { Text("Back") }
+                        OutlinedButton(
+                            onClick = { step = 0 },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF94A3B8)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) { Text("Back", color = Color.White) }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF94A3B8)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) { Text("Cancel", color = Color.White) }
                         Button(
-                            onClick = { onDone(trimTransparentBounds(workingBitmap)) },
+                            onClick = { onDone(trimTransparentBounds(previewBitmap)) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFCA28), contentColor = Color.Black),
                             shape = RoundedCornerShape(12.dp)
@@ -640,4 +716,74 @@ fun GallerySignatureDialog(
             }
         }
     }
+}
+
+private fun enhanceSignatureInk(src: Bitmap, darknessPercent: Int, inkColorMode: String): Bitmap {
+    if (darknessPercent <= 0 && inkColorMode == "Original") return src
+    val w = src.width
+    val h = src.height
+    if (w <= 0 || h <= 0) return src
+
+    val pixels = IntArray(w * h)
+    src.getPixels(pixels, 0, w, 0, 0, w, h)
+    val outPixels = IntArray(w * h)
+    val d = (darknessPercent / 100f).coerceIn(0f, 1f)
+    val rgbDarkFactor = 1f - d * 0.78f
+
+    for (i in pixels.indices) {
+        val px = pixels[i]
+        val a = AndroidColor.alpha(px)
+        if (a <= 14) {
+            outPixels[i] = 0
+            continue
+        }
+        val boostedA = (a + (255 - a) * d * 0.94f).toInt().coerceIn(0, 255)
+        val (r, g, b) = when (inkColorMode) {
+            "Black" -> Triple(15, 23, 42)
+            "Blue" -> Triple(20, 52, 164)
+            else -> Triple(
+                (AndroidColor.red(px) * rgbDarkFactor).toInt().coerceIn(0, 255),
+                (AndroidColor.green(px) * rgbDarkFactor).toInt().coerceIn(0, 255),
+                (AndroidColor.blue(px) * rgbDarkFactor).toInt().coerceIn(0, 255)
+            )
+        }
+        outPixels[i] = AndroidColor.argb(boostedA, r, g, b)
+    }
+
+    // Subtle stroke thickening for faint/broken thin loops when darkness >= 50%
+    if (darknessPercent >= 50 && w > 2 && h > 2) {
+        val strength = ((darknessPercent - 45) / 55f).coerceIn(0f, 1f)
+        val boldPixels = outPixels.copyOf()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                val curA = AndroidColor.alpha(outPixels[idx])
+                if (curA < 180) {
+                    val left = outPixels[idx - 1]
+                    val right = outPixels[idx + 1]
+                    val up = outPixels[idx - w]
+                    val down = outPixels[idx + w]
+                    var bestPx = 0
+                    var bestA = 0
+                    if (AndroidColor.alpha(left) > bestA) { bestA = AndroidColor.alpha(left); bestPx = left }
+                    if (AndroidColor.alpha(right) > bestA) { bestA = AndroidColor.alpha(right); bestPx = right }
+                    if (AndroidColor.alpha(up) > bestA) { bestA = AndroidColor.alpha(up); bestPx = up }
+                    if (AndroidColor.alpha(down) > bestA) { bestA = AndroidColor.alpha(down); bestPx = down }
+                    if (bestA >= 110) {
+                        val dilateA = (bestA * (0.45f + strength * 0.5f)).toInt().coerceIn(curA, 255)
+                        boldPixels[idx] = AndroidColor.argb(
+                            dilateA,
+                            AndroidColor.red(bestPx),
+                            AndroidColor.green(bestPx),
+                            AndroidColor.blue(bestPx)
+                        )
+                    }
+                }
+            }
+        }
+        return Bitmap.createBitmap(boldPixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    return Bitmap.createBitmap(outPixels, w, h, Bitmap.Config.ARGB_8888)
 }
