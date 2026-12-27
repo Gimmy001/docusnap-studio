@@ -267,7 +267,18 @@ object ToolRegistry {
             iconColor = AccentGreen
         ),
 
-        // Category 3 — Student, Form & Photo Studio (7 Tools)
+        // Category 3 — Student, Form & Photo Studio (8 Tools)
+        ToolItem(
+            id = "pro_bg_eraser",
+            title = "Pro Background Eraser",
+            subtitle = "Auto • Magic • Manual Cutout",
+            category = ToolCategory.PHOTO_FORM,
+            icon = Icons.Outlined.AutoFixHigh,
+            route = "tool/pro_bg_eraser",
+            keywords = listOf("background", "eraser", "bg", "remove", "cutout", "magic", "auto", "transparent", "png"),
+            badge = "🔥 HOT",
+            iconColor = Color(0xFFFF6B35)
+        ),
         ToolItem(
             id = "passport_photo",
             title = "Passport Photo + BG",
@@ -360,11 +371,11 @@ object ToolRegistry {
     }
 
     val defaultFrequentIds = listOf(
+        "pro_bg_eraser",
         "id_card_a4",
         "eaadhaar_slicer",
         "passport_photo",
         "pdf_compress",
-        "pdf_sign",
-        "pdf_unlock"
+        "pdf_sign"
     )
 }

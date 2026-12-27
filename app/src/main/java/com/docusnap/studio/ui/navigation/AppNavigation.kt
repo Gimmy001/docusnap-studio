@@ -60,6 +60,7 @@ import com.docusnap.studio.ui.screens.tools.PdfToImagesScreen
 import com.docusnap.studio.ui.screens.tools.PdfUnlockScreen
 import com.docusnap.studio.ui.screens.tools.PdfWatermarkScreen
 import com.docusnap.studio.ui.screens.tools.PhotoNameDopScreen
+import com.docusnap.studio.ui.screens.tools.ProBackgroundEraserScreen
 import com.docusnap.studio.ui.screens.tools.QrGeneratorScreen
 import com.docusnap.studio.ui.screens.tools.QrStudioScreen
 import com.docusnap.studio.ui.screens.tools.SarkariCombinerScreen
@@ -205,7 +206,15 @@ fun AppNavigation(
                     composable("tool/xerox_cleaner") { XeroxCleanerScreen(onBack = goBack) }
                     composable("tool/receipt_maker") { InvoiceMakerScreen(onBack = goBack) }
 
-                    // Category 3 — Student, Form & Photo Studio (7 Tools)
+                    // Category 3 — Student, Form & Photo Studio (8 Tools)
+                    composable("tool/pro_bg_eraser") {
+                        ProBackgroundEraserScreen(
+                            onBack = goBack,
+                            onOpenPassportPhoto = {
+                                navController.navigate("tool/passport_photo") { launchSingleTop = true }
+                            }
+                        )
+                    }
                     composable("tool/passport_photo") { PassportPhotoScreen(onBack = goBack) }
                     composable("tool/sarkari_combiner") { SarkariCombinerScreen(onBack = goBack) }
                     composable("tool/kb_resizer") { KbResizerScreen(onBack = goBack) }

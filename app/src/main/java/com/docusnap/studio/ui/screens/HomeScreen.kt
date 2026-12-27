@@ -158,7 +158,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            "Search 25 tools...",
+                            "Search 26 tools...",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -361,20 +361,35 @@ private fun MockupToolCard(
                     )
                 }
                 if (badge != null) {
+                    val isHot = badge.contains("HOT", ignoreCase = true)
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = iconBg.copy(alpha = 0.14f)
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isHot) Color.Transparent else iconBg.copy(alpha = 0.14f),
+                        shadowElevation = if (isHot) 4.dp else 0.dp
                     ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            ),
-                            color = iconBg,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            maxLines = 1
-                        )
+                        Box(
+                            modifier = if (isHot) {
+                                Modifier.background(
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(Color(0xFFFF5722), Color(0xFFF59E0B))
+                                    ),
+                                    RoundedCornerShape(999.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (isHot) Color.White else iconBg,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
