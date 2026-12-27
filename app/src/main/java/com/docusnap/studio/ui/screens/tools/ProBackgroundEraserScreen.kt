@@ -1,13 +1,15 @@
 package com.docusnap.studio.ui.screens.tools
 
 import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.graphics.Path as AndroidPath
+import android.graphics.RectF
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.outlined.Healing
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,8 +99,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileOutputStream
-import kotlin.math.ceil
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -126,42 +128,86 @@ fun ProBackgroundEraserScreen(
 
     var originalBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var workingBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var subjectMask by remember { mutableStateOf<FloatArray?>(null) }
+    var subjectProtectionLayer by remember { mutableStateOf<Bitmap?>(null) }
+    var aiMaskLoading by remember { mutableStateOf(false) }
     var renderVersion by remember { mutableIntStateOf(0) }
 
     val undoStack = remember { mutableStateListOf<ByteArray>() }
     val redoStack = remember { mutableStateListOf<ByteArray>() }
 
-    var mode by remember { mutableStateOf(EraserMode.AI_AUTO) }
+    var mode by remember { mutableStateOf(EraserMode.MAGIC) }
     var backdrop by remember { mutableStateOf(PreviewBackdrop.TRANSPARENT) }
     var isComparing by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
     var processingLabel by remember { mutableStateOf("") }
     var lastSavedSuccess by remember { mutableStateOf(false) }
 
-    // Dynamic sliders
+    // Dynamic sliders (Brush Size down to 1px!)
     var brushSizePx by remember { mutableFloatStateOf(44f) }
     var threshold by remember { mutableFloatStateOf(28f) }
-    var softnessPercent by remember { mutableFloatStateOf(20f) }
+    var softnessPercent by remember { mutableFloatStateOf(22f) }
     var cursorOffsetDp by remember { mutableFloatStateOf(42f) }
-    var edgeSensitivity by remember { mutableFloatStateOf(52f) }
 
-    // Viewport transform state
+    // Smooth 0.5x – 25.0x Ultra-Zoom viewport
     var scale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var touchAnchor by remember { mutableStateOf<Offset?>(null) }
     var targetRingPos by remember { mutableStateOf<Offset?>(null) }
 
-    fun pushUndoSnapshot(bmp: Bitmap) {
-        val snap = ProBgEraserEngine.compressSnapshot(bmp)
-        undoStack.add(snap)
-        if (undoStack.size > 12) undoStack.removeAt(0)
-        redoStack.clear()
+    // Async non-blocking Undo snapshot (NEVER stalls UI thread!)
+    fun pushUndoSnapshotAsync(snapshotCopy: Bitmap) {
+        scope.launch(Dispatchers.Default) {
+            val bytes = ProBgEraserEngine.compressSnapshot(snapshotCopy)
+            snapshotCopy.recycle()
+            withContext(Dispatchers.Main) {
+                undoStack.add(bytes)
+                if (undoStack.size > 10) undoStack.removeAt(0)
+                redoStack.clear()
+            }
+        }
+    }
+
+    // Pre-compute ML Kit Subject Foreground Mask silently right after image load
+    fun precomputeSubjectMask(orig: Bitmap) {
+        aiMaskLoading = true
+        subjectMask = null
+        subjectProtectionLayer?.recycle()
+        subjectProtectionLayer = null
+
+        val options = SubjectSegmenterOptions.Builder()
+            .enableForegroundConfidenceMask()
+            .build()
+        val segmenter = SubjectSegmentation.getClient(options)
+        val input = InputImage.fromBitmap(orig, 0)
+        segmenter.process(input)
+            .addOnSuccessListener { result ->
+                scope.launch(Dispatchers.Default) {
+                    val buf = result.foregroundConfidenceMask
+                    if (buf != null) {
+                        val maskArr = ProBgEraserEngine.extractConfidenceArray(buf, orig.width, orig.height)
+                        val layer = ProBgEraserEngine.buildSubjectProtectionLayer(orig, maskArr)
+                        withContext(Dispatchers.Main) {
+                            subjectMask = maskArr
+                            subjectProtectionLayer = layer
+                            aiMaskLoading = false
+                        }
+                    } else {
+                        withContext(Dispatchers.Main) { aiMaskLoading = false }
+                    }
+                    segmenter.close()
+                }
+            }
+            .addOnFailureListener {
+                aiMaskLoading = false
+                segmenter.close()
+            }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             isProcessing = true
-            processingLabel = "Preparing image..."
+            processingLabel = "Loading photo..."
             scope.launch(Dispatchers.IO) {
                 val decoded = FileUtils.decodeBitmap(context, uri, 1600)
                 if (decoded != null) {
@@ -177,6 +223,7 @@ fun ProBackgroundEraserScreen(
                         lastSavedSuccess = false
                         renderVersion++
                         isProcessing = false
+                        precomputeSubjectMask(orig)
                     }
                 } else {
                     withContext(Dispatchers.Main) {
@@ -191,47 +238,61 @@ fun ProBackgroundEraserScreen(
     fun runAiAutoCutout() {
         val orig = originalBitmap ?: return
         val work = workingBitmap ?: return
+        val cachedMask = subjectMask
+        if (cachedMask != null) {
+            isProcessing = true
+            processingLabel = "Applying AI cutout..."
+            val snap = work.copy(Bitmap.Config.ARGB_8888, false)
+            scope.launch(Dispatchers.Default) {
+                pushUndoSnapshotAsync(snap)
+                ProBgEraserEngine.applySubjectCutout(orig, work, cachedMask)
+                withContext(Dispatchers.Main) {
+                    renderVersion++
+                    lastSavedSuccess = false
+                    isProcessing = false
+                }
+            }
+            return
+        }
+
+        // Otherwise compute on demand
         isProcessing = true
         processingLabel = "Running AI Subject Cutout..."
         val options = SubjectSegmenterOptions.Builder()
             .enableForegroundConfidenceMask()
-            .enableForegroundBitmap()
             .build()
         val segmenter = SubjectSegmentation.getClient(options)
         val input = InputImage.fromBitmap(orig, 0)
         segmenter.process(input)
             .addOnSuccessListener { result ->
-                scope.launch(Dispatchers.IO) {
-                    pushUndoSnapshot(work)
-                    val mask = result.foregroundConfidenceMask
-                    val fg = result.foregroundBitmap
-                    if (mask != null) {
-                        ProBgEraserEngine.applyConfidenceMask(orig, work, mask)
-                    } else if (fg != null) {
-                        val pixels = IntArray(work.width * work.height)
-                        val scaledFg = if (fg.width != work.width || fg.height != work.height) {
-                            Bitmap.createScaledBitmap(fg, work.width, work.height, true)
-                        } else fg
-                        scaledFg.getPixels(pixels, 0, work.width, 0, 0, work.width, work.height)
-                        work.setPixels(pixels, 0, work.width, 0, 0, work.width, work.height)
-                        if (scaledFg !== fg) scaledFg.recycle()
+                scope.launch(Dispatchers.Default) {
+                    val buf = result.foregroundConfidenceMask
+                    if (buf != null) {
+                        val snap = work.copy(Bitmap.Config.ARGB_8888, false)
+                        pushUndoSnapshotAsync(snap)
+                        val maskArr = ProBgEraserEngine.extractConfidenceArray(buf, orig.width, orig.height)
+                        val layer = ProBgEraserEngine.buildSubjectProtectionLayer(orig, maskArr)
+                        ProBgEraserEngine.applySubjectCutout(orig, work, maskArr)
+                        withContext(Dispatchers.Main) {
+                            subjectMask = maskArr
+                            subjectProtectionLayer = layer
+                            renderVersion++
+                            lastSavedSuccess = false
+                            isProcessing = false
+                        }
                     } else {
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(context, "Subject not detected clearly. Try Auto or Magic brush!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Could not detect subject. Try Auto or Manual brush.", Toast.LENGTH_SHORT).show()
+                            isProcessing = false
                         }
                     }
-                    withContext(Dispatchers.Main) {
-                        renderVersion++
-                        isProcessing = false
-                        lastSavedSuccess = false
-                        segmenter.close()
-                    }
+                    segmenter.close()
                 }
             }
             .addOnFailureListener {
                 Toast.makeText(
                     context,
-                    "AI cutout engine preparing — keep internet ON briefly once, or use Auto/Magic brush.",
+                    "AI engine preparing — keep internet ON briefly once, or use Manual/Auto brush.",
                     Toast.LENGTH_LONG
                 ).show()
                 isProcessing = false
@@ -269,7 +330,7 @@ fun ProBackgroundEraserScreen(
     }
 
     val cursorOffsetPx = with(density) { cursorOffsetDp.dp.toPx() }
-    val checkerCellPx = with(density) { 16.dp.toPx() }
+    val checkerCellPx = with(density) { 14.dp.toPx() }
 
     Column(
         modifier = Modifier
@@ -291,14 +352,31 @@ fun ProBackgroundEraserScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            "Pro Background Eraser",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Text(
+                        "Pro Background Eraser",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (workingBitmap != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = if (subjectProtectionLayer != null) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = when {
+                                    subjectProtectionLayer != null -> "AI Guard ON • ${String.format("%.1f", scale)}x"
+                                    aiMaskLoading -> "Preparing AI Guard..."
+                                    else -> "${String.format("%.1f", scale)}x Zoom"
+                                },
+                                fontSize = 10.sp,
+                                color = if (subjectProtectionLayer != null) Color(0xFF34D399) else Color(0xFFCBD5E1)
+                            )
+                        }
                     }
                 }
             }
@@ -309,11 +387,19 @@ fun ProBackgroundEraserScreen(
                         onClick = {
                             val cur = workingBitmap ?: return@IconButton
                             if (undoStack.isNotEmpty()) {
-                                redoStack.add(ProBgEraserEngine.compressSnapshot(cur))
-                                val prev = undoStack.removeAt(undoStack.lastIndex)
-                                ProBgEraserEngine.decodeSnapshot(prev)?.let { restored ->
-                                    workingBitmap = restored
-                                    renderVersion++
+                                val prevBytes = undoStack.removeAt(undoStack.lastIndex)
+                                val snap = cur.copy(Bitmap.Config.ARGB_8888, false)
+                                scope.launch(Dispatchers.Default) {
+                                    val redoBytes = ProBgEraserEngine.compressSnapshot(snap)
+                                    snap.recycle()
+                                    val restored = ProBgEraserEngine.decodeSnapshot(prevBytes)
+                                    withContext(Dispatchers.Main) {
+                                        redoStack.add(redoBytes)
+                                        if (restored != null) {
+                                            workingBitmap = restored
+                                            renderVersion++
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -329,11 +415,19 @@ fun ProBackgroundEraserScreen(
                         onClick = {
                             val cur = workingBitmap ?: return@IconButton
                             if (redoStack.isNotEmpty()) {
-                                undoStack.add(ProBgEraserEngine.compressSnapshot(cur))
-                                val next = redoStack.removeAt(redoStack.lastIndex)
-                                ProBgEraserEngine.decodeSnapshot(next)?.let { restored ->
-                                    workingBitmap = restored
-                                    renderVersion++
+                                val nextBytes = redoStack.removeAt(redoStack.lastIndex)
+                                val snap = cur.copy(Bitmap.Config.ARGB_8888, false)
+                                scope.launch(Dispatchers.Default) {
+                                    val undoBytes = ProBgEraserEngine.compressSnapshot(snap)
+                                    snap.recycle()
+                                    val restored = ProBgEraserEngine.decodeSnapshot(nextBytes)
+                                    withContext(Dispatchers.Main) {
+                                        undoStack.add(undoBytes)
+                                        if (restored != null) {
+                                            workingBitmap = restored
+                                            renderVersion++
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -349,7 +443,7 @@ fun ProBackgroundEraserScreen(
                         onClick = {
                             val orig = originalBitmap ?: return@IconButton
                             val cur = workingBitmap ?: return@IconButton
-                            pushUndoSnapshot(cur)
+                            pushUndoSnapshotAsync(cur.copy(Bitmap.Config.ARGB_8888, false))
                             workingBitmap = ProBgEraserEngine.createWorkingCopy(orig)
                             scale = 1f
                             panOffset = Offset.Zero
@@ -363,7 +457,7 @@ fun ProBackgroundEraserScreen(
             }
         }
 
-        // Secondary toolbar: Backdrop preview toggle + Compare Hold + Zoom Reset
+        // Secondary bar: Backdrop toggles + Compare Hold
         if (workingBitmap != null) {
             Row(
                 modifier = Modifier
@@ -429,7 +523,7 @@ fun ProBackgroundEraserScreen(
             }
         }
 
-        // Main Studio Canvas Area
+        // Main 60fps Studio Canvas Area
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -444,7 +538,6 @@ fun ProBackgroundEraserScreen(
             val orig = originalBitmap
 
             if (work == null || orig == null) {
-                // Clean empty state picker
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -467,7 +560,7 @@ fun ProBackgroundEraserScreen(
                         color = Color.White
                     )
                     Text(
-                        "1-tap AI cutout, 8-way Auto color flood-fill, edge-aware Magic brush, Manual feather & Repair tools — 100% offline.",
+                        "60fps smooth hardware brush, AI-protected Magic & Auto flood-fill (never cuts your shirt/face!), and 25x smooth zoom.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8)
                     )
@@ -485,7 +578,7 @@ fun ProBackgroundEraserScreen(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(work, orig, mode, brushSizePx, threshold, softnessPercent, cursorOffsetPx, edgeSensitivity) {
+                        .pointerInput(work, orig, subjectProtectionLayer, subjectMask, mode, brushSizePx, threshold, softnessPercent, cursorOffsetPx) {
                             awaitEachGesture {
                                 val firstDown = awaitFirstDown(requireUnconsumed = false)
                                 val viewW = size.width.toFloat()
@@ -501,35 +594,41 @@ fun ProBackgroundEraserScreen(
                                     return Offset((pt.x - left) / effScale, (pt.y - top) / effScale)
                                 }
 
-                                fun applyBrushAt(bmpPt: Offset) {
-                                    val bx = bmpPt.x
-                                    val by = bmpPt.y
-                                    if (bx < -brushSizePx || by < -brushSizePx || bx > work.width + brushSizePx || by > work.height + brushSizePx) return
-                                    val radius = brushSizePx / (scale.coerceAtLeast(1f) * fitScale).coerceAtLeast(0.25f) * 0.5f
-                                    when (mode) {
-                                        EraserMode.MANUAL -> ProBgEraserEngine.manualBrushErase(
-                                            work, bx, by, radius.coerceIn(4f, 180f), softnessPercent / 100f
-                                        )
-                                        EraserMode.REPAIR -> ProBgEraserEngine.repairBrushRestore(
-                                            orig, work, bx, by, radius.coerceIn(4f, 180f), softnessPercent / 100f
-                                        )
-                                        EraserMode.MAGIC -> ProBgEraserEngine.magicBrushErase(
-                                            work, bx.roundToInt(), by.roundToInt(),
-                                            radius.coerceIn(8f, 160f), threshold, edgeSensitivity
-                                        )
-                                        else -> {}
-                                    }
-                                    renderVersion++
+                                // Prepare hardware-accelerated Paint ONCE per stroke (zero per-move allocation!)
+                                val effScaleNow = (fitScale * scale).coerceAtLeast(0.05f)
+                                val bmpDiameter = (brushSizePx / effScaleNow).coerceIn(1f, 320f)
+                                val softFrac = softnessPercent / 100f
+                                val activePaint = when (mode) {
+                                    EraserMode.MANUAL, EraserMode.MAGIC ->
+                                        ProBgEraserEngine.buildErasePaint(bmpDiameter, softFrac)
+                                    EraserMode.REPAIR ->
+                                        ProBgEraserEngine.buildRepairPaint(orig, bmpDiameter, softFrac)
+                                    else -> null
                                 }
 
+                                val strokePath = AndroidPath()
+                                val dirtyBounds = RectF()
+                                var pendingUndoSnap: Bitmap? = null
+                                var strokeSeedColor: Int? = null
                                 var didMultiTouch = false
-                                var pushedStrokeUndo = false
-                                var lastTouch = firstDown.position
-                                var lastTarget = Offset(lastTouch.x, lastTouch.y - cursorOffsetPx)
-                                var lastBmp = screenToBitmap(lastTarget)
+                                var didPaint = false
 
-                                touchAnchor = lastTouch
-                                targetRingPos = lastTarget
+                                val startTouch = firstDown.position
+                                val startTarget = Offset(startTouch.x, startTouch.y - cursorOffsetPx)
+                                var lastBmp = screenToBitmap(startTarget)
+
+                                touchAnchor = startTouch
+                                targetRingPos = startTarget
+
+                                if (mode == EraserMode.MANUAL || mode == EraserMode.REPAIR || mode == EraserMode.MAGIC) {
+                                    pendingUndoSnap = work.copy(Bitmap.Config.ARGB_8888, false)
+                                    strokePath.moveTo(lastBmp.x, lastBmp.y)
+                                    if (mode == EraserMode.MAGIC && subjectProtectionLayer == null) {
+                                        val sx = lastBmp.x.roundToInt().coerceIn(0, work.width - 1)
+                                        val sy = lastBmp.y.roundToInt().coerceIn(0, work.height - 1)
+                                        strokeSeedColor = work.getPixel(sx, sy)
+                                    }
+                                }
 
                                 do {
                                     val event = awaitPointerEvent()
@@ -542,22 +641,18 @@ fun ProBackgroundEraserScreen(
                                         val zoomDelta = event.calculateZoom()
                                         val panDelta = event.calculatePan()
                                         val oldScale = scale
-                                        val newScale = (scale * zoomDelta).coerceIn(1f, 6f)
+                                        val newScale = (scale * zoomDelta).coerceIn(0.5f, 25f)
                                         val centroid = event.calculateCentroid(useCurrent = true)
-                                        val maxPanX = (work.width * fitScale * newScale) * 0.55f
-                                        val maxPanY = (work.height * fitScale * newScale) * 0.55f
+                                        val maxPanX = (work.width * fitScale * newScale) * 0.65f + viewW * 0.25f
+                                        val maxPanY = (work.height * fitScale * newScale) * 0.65f + viewH * 0.25f
                                         scale = newScale
-                                        panOffset = if (newScale <= 1.01f) {
-                                            Offset.Zero
-                                        } else {
-                                            val zoomAdjust = if (oldScale != newScale) {
-                                                (centroid - Offset(viewW / 2f, viewH / 2f) - panOffset) * (1f - newScale / oldScale)
-                                            } else Offset.Zero
-                                            Offset(
-                                                (panOffset.x + panDelta.x + zoomAdjust.x).coerceIn(-maxPanX, maxPanX),
-                                                (panOffset.y + panDelta.y + zoomAdjust.y).coerceIn(-maxPanY, maxPanY)
-                                            )
-                                        }
+                                        val zoomAdjust = if (oldScale != newScale) {
+                                            (centroid - Offset(viewW / 2f, viewH / 2f) - panOffset) * (1f - newScale / oldScale)
+                                        } else Offset.Zero
+                                        panOffset = Offset(
+                                            (panOffset.x + panDelta.x + zoomAdjust.x).coerceIn(-maxPanX, maxPanX),
+                                            (panOffset.y + panDelta.y + zoomAdjust.y).coerceIn(-maxPanY, maxPanY)
+                                        )
                                         event.changes.forEach { it.consume() }
                                     } else if (pressed.size == 1 && !didMultiTouch) {
                                         val ch = pressed.first()
@@ -568,48 +663,75 @@ fun ProBackgroundEraserScreen(
                                         touchAnchor = curTouch
                                         targetRingPos = curTarget
 
-                                        if (mode == EraserMode.MANUAL || mode == EraserMode.REPAIR || mode == EraserMode.MAGIC) {
-                                            if (!pushedStrokeUndo) {
-                                                pushUndoSnapshot(work)
-                                                pushedStrokeUndo = true
+                                        if ((mode == EraserMode.MANUAL || mode == EraserMode.REPAIR || mode == EraserMode.MAGIC) && activePaint != null) {
+                                            if (!didPaint) {
+                                                pendingUndoSnap?.let { pushUndoSnapshotAsync(it) }
+                                                pendingUndoSnap = null
+                                                didPaint = true
                                                 lastSavedSuccess = false
                                             }
-                                            val dist = hypot(curBmp.x - lastBmp.x, curBmp.y - lastBmp.y)
-                                            val stepPx = (brushSizePx * 0.25f).coerceAtLeast(4f)
-                                            val steps = ceil(dist / stepPx).toInt().coerceIn(1, 20)
-                                            for (s in 1..steps) {
-                                                val t = s.toFloat() / steps.toFloat()
-                                                applyBrushAt(
-                                                    Offset(
-                                                        lastBmp.x + (curBmp.x - lastBmp.x) * t,
-                                                        lastBmp.y + (curBmp.y - lastBmp.y) * t
+                                            val midX = (lastBmp.x + curBmp.x) * 0.5f
+                                            val midY = (lastBmp.y + curBmp.y) * 0.5f
+                                            strokePath.quadTo(lastBmp.x, lastBmp.y, midX, midY)
+                                            strokePath.computeBounds(dirtyBounds, true)
+
+                                            when {
+                                                mode == EraserMode.MAGIC && subjectProtectionLayer != null -> {
+                                                    // 60fps AI-Protected Erase: zero lag, zero stripes, NEVER cuts shirt/face!
+                                                    ProBgEraserEngine.drawMagicProtectedStroke(
+                                                        working = work,
+                                                        path = strokePath,
+                                                        bounds = dirtyBounds,
+                                                        erasePaint = activePaint,
+                                                        subjectProtectionLayer = subjectProtectionLayer!!
                                                     )
-                                                )
+                                                }
+                                                mode == EraserMode.MAGIC && strokeSeedColor != null -> {
+                                                    // Smooth color-matched fallback before AI Guard finishes loading
+                                                    ProBgEraserEngine.drawColorFallbackErase(
+                                                        working = work,
+                                                        cx = curBmp.x,
+                                                        cy = curBmp.y,
+                                                        radiusPx = bmpDiameter * 0.5f,
+                                                        targetR = AndroidColor.red(strokeSeedColor),
+                                                        targetG = AndroidColor.green(strokeSeedColor),
+                                                        targetB = AndroidColor.blue(strokeSeedColor),
+                                                        threshold = threshold
+                                                    )
+                                                }
+                                                else -> {
+                                                    // 60fps Hardware Manual Erase / Repair Restore
+                                                    ProBgEraserEngine.drawSmoothStroke(work, strokePath, activePaint)
+                                                }
                                             }
+                                            renderVersion++
                                         }
-                                        lastTouch = curTouch
-                                        lastTarget = curTarget
                                         lastBmp = curBmp
                                         ch.consume()
                                     }
                                 } while (event.changes.any { it.pressed })
 
-                                // On finger lift in Auto/Color mode (single-finger tap/aim), run 8-way BFS flood fill
+                                // Recycle unused snapshot if user pinched instead of painting
+                                pendingUndoSnap?.recycle()
+
+                                // Single-finger release in Auto/Color mode -> AI-guarded BFS flood fill on Dispatchers.Default
                                 if (!didMultiTouch && mode == EraserMode.AUTO_COLOR) {
                                     val bx = lastBmp.x.roundToInt()
                                     val by = lastBmp.y.roundToInt()
                                     if (bx in 0 until work.width && by in 0 until work.height) {
                                         isProcessing = true
-                                        processingLabel = "Flood-filling color..."
+                                        processingLabel = "Erasing matching color..."
                                         val snapThr = threshold
-                                        scope.launch(Dispatchers.IO) {
-                                            pushUndoSnapshot(work)
-                                            val erased = ProBgEraserEngine.autoFloodFillErase(work, bx, by, snapThr)
+                                        val maskSnap = subjectMask
+                                        val undoSnap = work.copy(Bitmap.Config.ARGB_8888, false)
+                                        scope.launch(Dispatchers.Default) {
+                                            val erased = ProBgEraserEngine.autoFloodFillErase(work, bx, by, snapThr, maskSnap)
                                             withContext(Dispatchers.Main) {
-                                                if (erased == 0) {
-                                                    if (undoStack.isNotEmpty()) undoStack.removeAt(undoStack.lastIndex)
-                                                } else {
+                                                if (erased > 0) {
+                                                    pushUndoSnapshotAsync(undoSnap)
                                                     lastSavedSuccess = false
+                                                } else {
+                                                    undoSnap.recycle()
                                                 }
                                                 renderVersion++
                                                 isProcessing = false
@@ -622,7 +744,7 @@ fun ProBackgroundEraserScreen(
                             }
                         }
                 ) {
-                    // 1) Draw backdrop (16.dp transparent checkerboard or solid preview color)
+                    // 1) Draw backdrop (14.dp transparent checkerboard or solid preview color)
                     val bgColor = backdrop.color
                     if (bgColor != null) {
                         drawRect(color = bgColor, size = size)
@@ -641,7 +763,7 @@ fun ProBackgroundEraserScreen(
                         }
                     }
 
-                    // 2) Draw transformed image (either Compare Original or live workingBitmap)
+                    // 2) Draw transformed image with smooth bilinear anti-aliasing (NO jagged square blocks at 25x!)
                     val fitScale = min(size.width / work.width.toFloat(), size.height / work.height.toFloat())
                     val effScale = fitScale * scale
                     val drawnW = work.width * effScale
@@ -654,7 +776,8 @@ fun ProBackgroundEraserScreen(
                         drawImage(
                             image = activeBmp.asImageBitmap(),
                             dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                            dstSize = IntSize(drawnW.roundToInt().coerceAtLeast(1), drawnH.roundToInt().coerceAtLeast(1))
+                            dstSize = IntSize(drawnW.roundToInt().coerceAtLeast(1), drawnH.roundToInt().coerceAtLeast(1)),
+                            filterQuality = FilterQuality.Low
                         )
                     }
 
@@ -669,18 +792,10 @@ fun ProBackgroundEraserScreen(
                                 end = ring,
                                 strokeWidth = 2.5f
                             )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 7f,
-                                center = anchor
-                            )
-                            drawCircle(
-                                color = Color(0xFF2563EB),
-                                radius = 4.5f,
-                                center = anchor
-                            )
+                            drawCircle(color = Color.White, radius = 7f, center = anchor)
+                            drawCircle(color = Color(0xFF2563EB), radius = 4.5f, center = anchor)
                         }
-                        val visualRadius = if (mode == EraserMode.AUTO_COLOR) 18f else (brushSizePx * 0.5f).coerceAtLeast(10f)
+                        val visualRadius = if (mode == EraserMode.AUTO_COLOR) 18f else (brushSizePx * 0.5f).coerceAtLeast(4f)
                         drawCircle(
                             color = Color.White.copy(alpha = 0.9f),
                             radius = visualRadius + 2f,
@@ -731,7 +846,6 @@ fun ProBackgroundEraserScreen(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Contextual sliders based on active tool mode
                     when (mode) {
                         EraserMode.AI_AUTO -> {
                             Row(
@@ -762,18 +876,17 @@ fun ProBackgroundEraserScreen(
                             CompactSlider("Cursor Offset", cursorOffsetDp, 0f..90f, "${cursorOffsetDp.toInt()}dp") { cursorOffsetDp = it }
                         }
                         EraserMode.MAGIC -> {
-                            CompactSlider("Brush Size", brushSizePx, 16f..120f, "${brushSizePx.toInt()}px") { brushSizePx = it }
-                            CompactSlider("Tolerance", threshold, 5f..90f, "${threshold.toInt()}") { threshold = it }
+                            CompactSlider("Brush Size", brushSizePx, 1f..120f, "${brushSizePx.toInt()}px") { brushSizePx = it }
+                            CompactSlider("Softness", softnessPercent, 0f..50f, "${softnessPercent.toInt()}%") { softnessPercent = it }
                             CompactSlider("Cursor Offset", cursorOffsetDp, 0f..90f, "${cursorOffsetDp.toInt()}dp") { cursorOffsetDp = it }
                         }
                         EraserMode.MANUAL, EraserMode.REPAIR -> {
-                            CompactSlider("Brush Size", brushSizePx, 8f..120f, "${brushSizePx.toInt()}px") { brushSizePx = it }
+                            CompactSlider("Brush Size", brushSizePx, 1f..120f, "${brushSizePx.toInt()}px") { brushSizePx = it }
                             CompactSlider("Softness", softnessPercent, 0f..50f, "${softnessPercent.toInt()}%") { softnessPercent = it }
                             CompactSlider("Cursor Offset", cursorOffsetDp, 0f..90f, "${cursorOffsetDp.toInt()}dp") { cursorOffsetDp = it }
                         }
                     }
 
-                    // 5 Studio Mode Chips
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -807,7 +920,6 @@ fun ProBackgroundEraserScreen(
                         }
                     }
 
-                    // Bottom Action Bar: Change Photo / Passport Shortcut / Save PNG
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
